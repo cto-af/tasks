@@ -119,7 +119,7 @@ export function insert(
   db: DB,
   cwd: string | null,
   description: string,
-  created = new Date().toISOString()
+  created = Temporal.Now.instant().toString({fractionalSecondDigits: 3})
 ): number {
   let id = 0;
   for (const row of db.prepare('SELECT id FROM tasks WHERE cwd IS ? ORDER BY id').iterate(cwd)) {

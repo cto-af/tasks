@@ -69,7 +69,8 @@ test('stdin, local timestamps, editing and moving', async t => {
   assert.match(task.created, /\+05:45$/u);
   using db = await openTasks(env.T_DATABASE);
   const stored = get(db, process.cwd(), 0);
-  assert.equal(stored.created, new Date(task.created).toISOString());
+  const instant = Temporal.Instant.from(task.created);
+  assert.equal(stored.created, instant.toString({fractionalSecondDigits: 3}));
   run(['edit', '0', 'changed']);
   run(['add', '-C', dir, 'occupied']);
   assert.equal(run(['mv', '0', dir]), '1');
@@ -150,4 +151,18 @@ test('which resolves the database path without creating it', async t => {
   assert.deepEqual(await readdir(dir), []);
   env.T_DATABASE = ':memory:';
   assert.equal(run(['which']), ':memory:');
+});
+
+test('stored UTC timestamps use the local offset at each instant', async t => {
+  const {env, run} = await fixture(t);
+  env.TZ = 'America/Denver';
+  using db = await openTasks(env.T_DATABASE);
+  write(db, () => {
+    insert(db, null, 'after', '2026-03-08T09:00:00.000Z');
+    insert(db, null, 'before', '2026-03-08T08:59:59.999Z');
+  });
+  assert.equal(run(['ls', '-lg']), [
+    '1  2026-03-08T01:59:59.999-07:00  before',
+    '0  2026-03-08T03:00:00.000-06:00  after',
+  ].join('\n'));
 });

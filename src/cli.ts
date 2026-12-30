@@ -90,16 +90,6 @@ function confirm({quiet, json}: View, id: number): void {
   }
 }
 
-function localTime(utc: string): string {
-  const date = new Date(utc);
-  const offset = -date.getTimezoneOffset();
-  const local = new Date(date.getTime() + (offset * 60000)).toISOString()
-    .slice(0, -1);
-  const zone = new Date(Math.abs(offset) * 60000).toISOString()
-    .slice(11, 16);
-  return local + (offset < 0 ? '-' : '+') + zone;
-}
-
 function label(cwd: string | null): string {
   const home = homedir();
   if (!cwd) {
@@ -119,10 +109,13 @@ interface View {
 }
 
 function display(tasks: Task[], opts: View, single = false): void {
+  const zone = Temporal.Now.timeZoneId();
   const rows = tasks.map(task => ({
     ...task,
     id: task.id.toString(36),
-    created: localTime(task.created),
+    created: Temporal.Instant.from(task.created)
+      .toZonedDateTimeISO(zone)
+      .toString({timeZoneName: 'never', fractionalSecondDigits: 0}),
   }));
   if (opts.json) {
     console.log(JSON.stringify(single ? rows[0] : rows));
