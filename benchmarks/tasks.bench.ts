@@ -3,65 +3,63 @@ import {after, bench} from 'node:bench';
 import {batch, measure} from '@cto.af/bench';
 import {mkdtemp, rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import {backup} from 'node:sqlite';
-import {openTasks} from '#database';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
-import {write} from '#storage';
 
 const dir = await mkdtemp(path.join(tmpdir(), 'tasks-bench-'));
 after(() => rm(dir, {recursive: true, force: true}));
 
 for (const size of [10, 1000]) {
-  // Share an isolated memory database with a separate fixture connection.
-  const options = {file: `file:tasks-${size}?mode=memory&cache=shared`, author: 'benchmark'};
-  const db = await openTasks(options);
-  assert.equal(db.location(), null);
+  const options = {file: ':memory:', author: 'benchmark'};
+  const texts = Array.from({length: size}, (_, i) => `Task ${i}`);
+  const file = path.join(dir, `${size}.db`);
   const tasks = await Tasks.open(options);
   after(() => tasks.close());
   const dense = tasks.current;
-  const gap = await tasks.directory(dir);
-  after(() => db.close());
-
-  // Seed equal-sized lists without measuring setup or repeated ID scans.
-  const seed = db.prepare(`INSERT INTO tasks (cwd, id, created, description, uuid, author)
-    VALUES (?, ?, ?, ?, ?, task_actor())`);
-  write(db, () => {
-    for (let id = 0; id < size; id++) {
-      const created = Temporal.Instant.fromEpochMilliseconds(id).toString({
-        fractionalSecondDigits: 3,
-      });
-      for (const cwd of [dense.cwd, gap.cwd, null]) {
-        seed.run(cwd, cwd === gap.cwd && id > 0 ? id + 1 : id, created, `Task ${id}`, randomUUID());
-      }
-    }
-  });
-
-  const head = tasks.revision();
   const lastId = (size - 1).toString(36);
-  const file = path.join(dir, `${size}.db`);
-  await backup(db, file);
 
-  // Reset history outside the timed batch. Each operation still commits.
-  const reset = db.prepare('DELETE FROM task_changes WHERE revision > ?');
+  async function seed(owner: Tasks): Promise<void> {
+    const other = await owner.directory(dir);
+    other.addMany(texts);
+    owner.global.addMany(texts);
+    owner.current.addMany(texts);
+  }
+
+  await seed(tasks);
+  const head = tasks.revision();
+  {
+    using disk = await Tasks.open({...options, file});
+    await seed(disk);
+  }
+
+  // Prune write samples without changing the history used for reads.
+  const writer = await Tasks.open(options);
+  after(() => writer.close());
+  const full = writer.current;
+  const gap = await writer.directory(dir);
+  full.addMany(texts);
+  gap.addMany(['Task 0', 'placeholder', ...texts.slice(1)]);
+  gap.remove('1');
+  writer.global.addMany(texts);
+  const start = writer.revision();
+
   function mutation(name: string, fn: () => unknown, runs: number): void {
     const sample = batch(fn, runs);
     bench(`${name} / ${size}`, b => {
       sample(b);
-      reset.run(head);
+      writer.prune({days: 0});
     });
   }
 
   function edit(): string {
-    const task = dense.get('0');
+    const task = full.get('0');
     const text = task.description === 'Task 0' ? 'Edited' : 'Task 0';
-    return dense.edit(task, text).version;
+    return full.edit(task, text).version;
   }
 
   function roundTrip(): string {
-    const moved = dense.move(dense.get('0'), gap);
-    return gap.move(moved, dense).id;
+    const moved = full.move(full.get('0'), gap);
+    return gap.move(moved, full).id;
   }
 
   // Stop after the initial snapshot, without waiting for a poll.
@@ -85,11 +83,11 @@ for (const size of [10, 1000]) {
   assert.equal(await watchInitial(), size);
   assert.equal(dense.get('0').author, 'benchmark');
   assert.equal(dense.changes({since: head}).length, 0);
-  assert.equal(dense.changes({since: head - 3}).length, 1);
+  assert.equal(dense.changes({since: head - 1}).length, 1);
   assert.equal(tasks.all.changes({since: 0}).length, head);
   assert.notEqual(edit(), edit());
   assert.equal(roundTrip(), '0');
-  assert.deepEqual(tasks.all.changes({since: head}).map(e => e.action), [
+  assert.deepEqual(writer.all.changes({since: start}).map(e => e.action), [
     'ed',
     'ed',
     'rm',
@@ -97,9 +95,9 @@ for (const size of [10, 1000]) {
     'rm',
     'ad',
   ]);
-  assert.equal(cycle(dense), size.toString(36));
+  assert.equal(cycle(full), size.toString(36));
   assert.equal(cycle(gap), '1');
-  reset.run(head);
+  writer.prune({days: 0});
   assert.equal(dense.get(lastId).description, `Task ${size - 1}`);
   assert.equal(dense.count(), size);
   assert.equal(tasks.global.count(), size);
@@ -114,26 +112,12 @@ for (const size of [10, 1000]) {
 
   const iterations = 20000 / size;
 
-  // Mirror list() so both representations use fresh SQLite rows without
-  // copying already-frozen tasks. Include parsing in every Instant read.
-  interface TimedRow {
-    id: number | string;
-    created: string | Temporal.Instant;
-  }
-
-  function readTimes(eager: boolean): Readonly<TimedRow>[] {
-    const rows = db.prepare(`
-      SELECT tasks.* FROM tasks WHERE tasks.cwd IS ?
-      ORDER BY tasks.created, tasks.rowid
-    `).all(dense.cwd);
-    return rows.map(raw => {
-      const row = raw as unknown as TimedRow;
-      row.id = row.id.toString(36);
-      if (eager) {
-        row.created = Temporal.Instant.from(row.created);
-      }
-      return Object.freeze(row);
-    });
+  // Project both representations from the same immutable list results.
+  function readTimes(eager: boolean): {created: string | Temporal.Instant}[] {
+    return dense.list().map(task => Object.freeze({
+      ...task,
+      created: eager ? Temporal.Instant.from(task.created) : task.created,
+    }));
   }
 
   const zone = Temporal.Now.timeZoneId();
@@ -145,7 +129,7 @@ for (const size of [10, 1000]) {
     });
   }
 
-  assert.deepEqual(readTimes(false), dense.list());
+  assert.deepEqual(readTimes(false), dense.list().map(task => ({...task})));
   assert.deepEqual(displayTimes(false), displayTimes(true));
   for (const eager of [false, true]) {
     const label = eager ? 'Instant' : 'string';
@@ -167,7 +151,7 @@ for (const size of [10, 1000]) {
   measure(`snapshot all / ${head}`, () => tasks.all.snapshot(), iterations);
   measure(`revision / ${head}`, () => tasks.revision(), 2000);
   measure(`idle poll / ${size}`, () => dense.changes({since: head}), 1000);
-  measure(`resume one / ${size}`, () => dense.changes({since: head - 3}), 1000);
+  measure(`resume one / ${size}`, () => dense.changes({since: head - 1}), 1000);
   measure(`replay directory / ${size}`, () => dense.changes({since: 0}), iterations);
   measure(`replay all / ${head}`, () => tasks.all.changes({since: 0}), iterations);
   bench(`watch initial / ${size}`, async b => {
@@ -180,6 +164,6 @@ for (const size of [10, 1000]) {
   });
   mutation('guarded edit', edit, 250);
   mutation('move round trip', roundTrip, 100);
-  mutation('add + delete dense', () => cycle(dense), iterations);
+  mutation('add + delete dense', () => cycle(full), iterations);
   mutation('add + delete gap', () => cycle(gap), 1000);
 }

@@ -1,7 +1,9 @@
 # @cto.af/tasks
 
 Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) for the CLI,
-`src/index.ts` for the public API and `src/database.ts` for SQLite.
+`src/index.ts` for `Tasks` and public types, and `src/database.ts` for SQLite.
+`TaskList` inherits read methods from `Query`, which also backs `tasks.all`.
+Use the scoped methods in tests and benchmarks.
 Keep connections private to `Tasks`. The installed `t` runs generated `lib/cli.js`.
 
 ## Development

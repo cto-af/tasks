@@ -1,30 +1,30 @@
 import {ExpiredRevisionError, Tasks, UnsupportedSchemaError} from '@cto.af/tasks';
-import {addMany, changes, get, list, move, openTasks, prune, revision, snapshot, watch} from '#database';
+import {Query, createList, openTasks} from '#database';
 import {insert, write} from '#storage';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.ts';
 import {test} from 'node:test';
 
-test('insert allocates independent IDs and stores UTC milliseconds', async () => {
-  using db = await openTasks({file: ':memory:'});
-  const cwd = process.cwd();
-  write(db, () => {
-    assert.equal(insert(db, null, 'global'), 0);
-    assert.equal(insert(db, cwd, 'first'), 0);
-    assert.equal(insert(db, cwd, 'second'), 1);
-    db.prepare('DELETE FROM tasks WHERE cwd = ? AND id = 0').run(cwd);
-    assert.equal(insert(db, cwd, 'replacement'), 0);
-  });
-  const stored = get(db, cwd, '0');
+test('add allocates independent IDs and stores UTC milliseconds', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  assert.equal(tasks.global.add('global').id, '0');
+  assert.equal(tasks.current.add('first').id, '0');
+  assert.equal(tasks.current.add('second').id, '1');
+  tasks.current.remove('0');
+  const stored = tasks.current.add('replacement');
+  assert.equal(stored.id, '0');
   assert.equal(stored.description, 'replacement');
   const instant = Temporal.Instant.from(stored.created);
   assert.equal(stored.created, instant.toString({fractionalSecondDigits: 3}));
-  assert.equal(get(db, null, '0').description, 'global');
-  assert.throws(() => get(db, null, 'a'), /No task a/u);
+  assert.equal(tasks.global.get('0').description, 'global');
+  assert.throws(() => tasks.global.get('a'), /No task a/u);
 });
 
-test('list filters by scope and breaks timestamp ties by insertion order', async () => {
+test('list filters by scope and breaks timestamp ties by insertion order', async t => {
   using db = await openTasks({file: ':memory:'});
+  const current = createList(db, process.cwd(), t.signal);
+  const global = createList(db, null, t.signal);
+  const all = new Query(db, undefined, t.signal);
   const cwd = process.cwd();
   const early = '2026-01-01T00:00:00.000Z';
   write(db, () => {
@@ -32,41 +32,41 @@ test('list filters by scope and breaks timestamp ties by insertion order', async
     insert(db, cwd, 'first', early);
     insert(db, null, 'second', early);
   });
-  assert.deepEqual(list(db, cwd).map(task => task.id), ['1', '0']);
-  assert.deepEqual(list(db, null).map(task => task.description), ['second']);
-  assert.deepEqual(list(db, undefined).map(task => task.description), [
+  assert.deepEqual(current.list().map(task => task.id), ['1', '0']);
+  assert.deepEqual(global.list().map(task => task.description), ['second']);
+  assert.deepEqual(all.list().map(task => task.description), [
     'first',
     'second',
     'last',
   ]);
 });
 
-test('duplicate global IDs roll back the entire write', async () => {
+test('duplicate global IDs roll back the entire write', async t => {
   using db = await openTasks({file: ':memory:'});
+  const global = createList(db, null, t.signal);
   assert.throws(() => write(db, () => {
     insert(db, null, 'global');
     db.exec("INSERT INTO tasks (id, cwd, description, created, uuid) SELECT id, cwd, description, created, 'different' FROM tasks");
   }), /UNIQUE constraint failed/u);
-  assert.deepEqual(list(db, undefined), []);
-  assert.equal(write(db, () => insert(db, null, 'retry')), 0);
+  assert.deepEqual(global.list(), []);
+  assert.equal(global.add('retry').id, '0');
 });
 
-test('search index rolls back with tasks and handles reused IDs', async () => {
+test('search index rolls back with tasks and handles reused IDs', async t => {
   using db = await openTasks({file: ':memory:'});
-  write(db, () => insert(db, null, 'original'));
+  const global = createList(db, null, t.signal);
+  global.add('original');
   assert.throws(() => write(db, () => {
     db.exec('DELETE FROM tasks');
     insert(db, null, 'temporary');
     throw new Error('abort');
   }), /abort/u);
-  assert.equal(list(db, null, {search: 'temporary'}).length, 0);
-  assert.equal(list(db, null, {search: 'original'}).length, 1);
-  write(db, () => {
-    db.exec('DELETE FROM tasks');
-    insert(db, null, 'replacement');
-  });
-  assert.equal(list(db, null, {search: 'original'}).length, 0);
-  assert.equal(list(db, null, {search: 'replacement'})[0]?.id, '0');
+  assert.equal(global.list({search: 'temporary'}).length, 0);
+  assert.equal(global.list({search: 'original'}).length, 1);
+  global.remove('0');
+  global.add('replacement');
+  assert.equal(global.list({search: 'original'}).length, 0);
+  assert.equal(global.list({search: 'replacement'})[0]?.id, '0');
 });
 
 test('schema starts at four and newer versions are preserved', async t => {
@@ -88,44 +88,46 @@ test('schema starts at four and newer versions are preserved', async t => {
   await assert.rejects(openTasks({file}), unsupported);
 });
 
-test('UUIDs are immutable and stale snapshots cannot move tasks', async () => {
+test('UUIDs are immutable and stale snapshots cannot move tasks', async t => {
   using db = await openTasks({file: ':memory:'});
-  write(db, () => insert(db, null, 'initial'));
-  const original = get(db, null, '0');
+  const current = createList(db, process.cwd(), t.signal);
+  const global = createList(db, null, t.signal);
+  const original = global.add('initial');
   assert.match(original.uuid, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u);
   assert.throws(() => db.exec("UPDATE tasks SET uuid = 'changed'"), /immutable/u);
   db.exec("UPDATE tasks SET description = 'edited'");
   db.exec("UPDATE tasks SET description = 'initial'");
-  const current = get(db, null, '0');
-  assert.equal(current.uuid, original.uuid);
-  assert.notEqual(current.version, original.version);
+  const updated = global.get('0');
+  assert.equal(updated.uuid, original.uuid);
+  assert.notEqual(updated.version, original.version);
   assert.throws(
-    () => move(db, {cwd: null, ref: original}, process.cwd()),
+    () => global.move(original, current),
     /changed before move/u
   );
-  assert.deepEqual(get(db, null, '0'), current);
+  assert.deepEqual(global.get('0'), updated);
 });
 
 test('revisions persist snapshots, scopes and moves across connections', async t => {
   const {file, dir} = await fixture(t);
-  using reader = await openTasks({file});
-  assert.equal(revision(reader), 0);
-  assert.throws(() => changes(reader, null, {since: -1}), /Invalid revision/u);
+  using reader = await Tasks.open({file});
+  const other = await reader.directory(dir);
+  assert.equal(reader.revision(), 0);
+  assert.throws(() => reader.global.changes({since: -1}), /Invalid revision/u);
   using writer = await openTasks({file});
   write(writer, () => {
     insert(writer, null, 'first');
     writer.exec("UPDATE tasks SET description = 'second'");
     writer.exec("UPDATE tasks SET description = 'second'");
-    assert.equal(revision(reader), 0);
+    assert.equal(reader.revision(), 0);
   });
-  const edited = get(reader, null, '0');
-  assert.equal(revision(reader), 2);
-  move(writer, {cwd: null, ref: edited}, dir);
-  const moved = get(reader, dir, '0');
-  write(writer, () => writer.exec('DELETE FROM tasks'));
-  assert.equal(revision(reader), 5);
-  using reopened = await openTasks({file});
-  const events = changes(reopened, undefined, {since: 0});
+  const edited = reader.global.get('0');
+  assert.equal(reader.revision(), 2);
+  reader.global.move(edited, other);
+  const moved = other.get('0');
+  other.remove(moved);
+  assert.equal(reader.revision(), 5);
+  using reopened = await Tasks.open({file});
+  const events = reopened.all.changes({since: 0});
   const records = events.map(e => [e.revision, e.action, e.task.description]);
   assert.deepEqual(records, [
     [1, 'ad', 'first'],
@@ -143,81 +145,84 @@ test('revisions persist snapshots, scopes and moves across connections', async t
   assert.equal(events[2]?.task.version, edited.version);
   assert.equal(events[3]?.task.version, moved.version);
   assert.equal(events[4]?.task.version, moved.version);
-  assert.deepEqual(changes(reader, null, {since: 1}), events.slice(1, 3));
-  assert.deepEqual(changes(reader, dir, {since: 0}), events.slice(3));
-  assert.deepEqual(changes(reader, undefined, {since: 5}), []);
+  assert.deepEqual(reader.global.changes({since: 1}), events.slice(1, 3));
+  assert.deepEqual(other.changes({since: 0}), events.slice(3));
+  assert.deepEqual(reader.all.changes({since: 5}), []);
 });
 
-test('rolled-back writes leave no revisions or task snapshots', async () => {
+test('rolled-back writes leave no revisions or task snapshots', async t => {
   using db = await openTasks({file: ':memory:'});
-  write(db, () => insert(db, null, 'original'));
+  const global = createList(db, null, t.signal);
+  const all = new Query(db, undefined, t.signal);
+  global.add('original');
   assert.throws(() => write(db, () => {
     db.exec("UPDATE tasks SET description = 'temporary'; DELETE FROM tasks");
     insert(db, null, 'replacement');
     throw new Error('abort');
   }), /abort/u);
-  assert.equal(revision(db), 1);
-  assert.equal(changes(db, undefined, {since: 0}).length, 1);
-  assert.equal(get(db, null, '0').description, 'original');
+  assert.equal(all.snapshot().revision, 1);
+  assert.equal(all.changes({since: 0}).length, 1);
+  assert.equal(global.get('0').description, 'original');
 });
 
 test('writer identity is connection-local and authors are immutable', async t => {
   const {file} = await fixture(t);
-  using first = await openTasks({file, author: 'alice'});
+  using first = await Tasks.open({file, author: 'alice'});
   using second = await openTasks({file, author: 'bob'});
-  write(first, () => insert(first, null, 'initial'));
+  first.global.add('initial');
   assert.throws(() => second.exec("UPDATE tasks SET author = 'bob'"), /immutable/u);
   second.exec("UPDATE tasks SET description = 'edited'");
-  assert.equal(get(second, null, '0').author, 'alice');
-  assert.deepEqual(changes(first, null, {since: 0}).map(e => e.actor), ['alice', 'bob']);
+  assert.equal(first.global.get('0').author, 'alice');
+  assert.deepEqual(first.global.changes({since: 0}).map(e => e.actor), ['alice', 'bob']);
 });
 
 test('watch propagates polling errors from invalid JavaScript options', async () => {
-  using db = await openTasks({file: ':memory:'});
-  const stream = watch(db, null, {signal: Object.create(null)});
-  await assert.rejects(stream.next(), {code: 'ERR_INVALID_ARG_TYPE'});
+  using tasks = await Tasks.open({file: ':memory:'});
+  // @ts-expect-error Invalid JavaScript input rejects the polling timer.
+  const stream = tasks.global.watch({poll: Symbol('invalid')});
+  await assert.rejects(stream.next(), TypeError);
 });
 
 test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
-  using db = await openTasks({file, author: 'alice'});
-  write(db, () => {
-    insert(db, null, 'original');
-    insert(db, null, 'removed');
-  });
-  db.exec("UPDATE tasks SET description = 'edited' WHERE id = 0");
-  db.exec('DELETE FROM tasks WHERE id = 1');
-  const [last] = changes(db, null, {since: 2});
-  assert.equal(prune(db, {days: 0}), 4);
-  assert.equal(prune(db, {days: 0}), 0);
-  assert.equal(revision(db), 4);
-  assert.deepEqual(changes(db, null), []);
-  assert.throws(() => changes(db, null, {since: 3}), {
+  using tasks = await Tasks.open({file, author: 'alice'});
+  using db = await openTasks({file});
+  const {global, current} = tasks;
+  global.addMany(['original', 'removed']);
+  global.edit('0', 'edited');
+  global.remove('1');
+  const [last] = global.changes({since: 2});
+  assert.equal(tasks.prune({days: 0}), 4);
+  assert.equal(tasks.prune({days: 0}), 0);
+  assert.equal(tasks.revision(), 4);
+  assert.deepEqual(global.changes(), []);
+  assert.throws(() => global.changes({since: 3}), {
     constructor: ExpiredRevisionError,
     since: 3,
     minimum: 4,
   });
-  const stream = watch(db, null, {initial: true, signal: t.signal, poll: 5});
+  const stream = global.watch({initial: true, signal: t.signal, poll: 5});
   assert.deepEqual((await stream.next()).value, {...last, action: 'ad'});
-  move(db, {cwd: null, ref: '0'}, '/other');
+  global.move('0', current);
   assert.equal((await stream.next()).value.revision, 5);
   await stream.return(undefined);
-  assert.equal(revision(db), 6);
-  assert.equal(prune(db, {days: 0}), 2);
+  assert.equal(tasks.revision(), 6);
+  assert.equal(tasks.prune({days: 0}), 2);
   assert.equal(db.prepare('SELECT count(*) AS n FROM task_baseline').get()?.n, 1);
-  assert.equal(list(db, '/other', {search: 'edited'}).length, 1);
-  const all = watch(db, undefined, {initial: true, signal: t.signal});
+  assert.equal(current.find('edited').length, 1);
+  const all = tasks.all.watch({initial: true, signal: t.signal});
   assert.equal((await all.next()).value.revision, 6);
   await all.return(undefined);
-  db.exec('DELETE FROM tasks');
-  assert.equal(prune(db, {days: 0}), 1);
+  current.remove('0');
+  assert.equal(tasks.prune({days: 0}), 1);
   assert.deepEqual(db.prepare('SELECT * FROM task_baseline').all(), []);
 });
 
-test('SQLite stores integer IDs for both tasks and history', async () => {
+test('SQLite stores integer IDs for both tasks and history', async t => {
   using db = await openTasks({file: ':memory:'});
-  addMany(db, null, Array.from({length: 11}, () => 'example'));
-  assert.equal(get(db, null, 'A').id, 'a');
+  const global = createList(db, null, t.signal);
+  global.addMany(Array.from({length: 11}, () => 'example'));
+  assert.equal(global.get('A').id, 'a');
   const query = db.prepare(`SELECT id FROM tasks WHERE id = 10
     UNION ALL SELECT id FROM task_changes WHERE id = 10`);
   assert.deepEqual(query.all().map(row => row.id), [10, 10]);
@@ -226,6 +231,7 @@ test('SQLite stores integer IDs for both tasks and history', async () => {
 test('a concurrent commit during snapshot is delivered exactly once on resume', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
   using reader = await openTasks({file});
+  const global = createList(reader, null, t.signal);
   reader.exec('PRAGMA journal_mode = WAL');
   using writer = await Tasks.open({file});
   const before = writer.global.add('before');
@@ -237,27 +243,28 @@ test('a concurrent commit during snapshot is delivered exactly once on resume', 
     }
     return prepare(sql);
   });
-  const result = snapshot(reader, null);
+  const result = global.snapshot();
   hook.mock.restore();
   assert.deepEqual(result, {tasks: [before], revision: 1});
   assert.equal(reader.isTransaction, false);
   const options = {since: result.revision, signal: t.signal};
-  const events = changes(reader, null, options);
+  const events = global.changes(options);
   assert.equal(events.length, 1);
   assert.equal(events[0]?.task.description, 'after');
-  const stream = watch(reader, null, options);
+  const stream = global.watch(options);
   assert.deepEqual((await stream.next()).value, events[0]);
   await stream.return(undefined);
 });
 
-test('snapshot releases its savepoint on failure and respects outer transactions', async () => {
+test('snapshot releases its savepoint on failure and respects outer transactions', async t => {
   using db = await openTasks({file: ':memory:'});
-  assert.throws(() => snapshot(db, null, {search: '"'}), /unterminated/u);
+  const global = createList(db, null, t.signal);
+  assert.throws(() => global.snapshot({search: '"'}), /unterminated/u);
   assert.equal(db.isTransaction, false);
   db.exec('BEGIN');
   insert(db, null, 'temporary');
-  assert.equal(snapshot(db, null).revision, 1);
+  assert.equal(global.snapshot().revision, 1);
   assert.equal(db.isTransaction, true);
   db.exec('ROLLBACK');
-  assert.deepEqual(snapshot(db, null), {tasks: [], revision: 0});
+  assert.deepEqual(global.snapshot(), {tasks: [], revision: 0});
 });

@@ -393,7 +393,8 @@ Run `pnpm benchmark` with Node.js 26.9 or newer. The script compiles the
 project and uses `@cto.af/bench` with Node's experimental benchmark runner.
 
 Each database starts with two directories and one global list, with 10 or
-1,000 tasks per list. Each task has an author and one change record.
+1,000 tasks per list. Each task has an author. Read benchmarks start with
+one change record per task.
 
 - Reads cover ID lookup, full-text search, counting, listing and atomic
   snapshots by scope.
@@ -405,16 +406,18 @@ Each database starts with two directories and one global list, with 10 or
 - Writes cover a version-guarded edit, a move to another directory and
   back, and adding then deleting a task. Dense IDs start at zero with no
   gaps. The other directory has ID 1 free. Each public mutation commits
-  separately. The suite clears new history outside each timed batch.
+  separately. Writes use a separate database, and the suite prunes its
+  history outside each timed batch.
 
 Only watch startup uses a file. Other cases run in memory. All rates
 exclude CLI startup and terminal I/O.
 
 ### Timestamp representation
 
-The paired timestamp benchmarks read fresh SQLite rows and freeze each
-task. The `string` cases keep the stored UTC text. The `Instant` cases
-parse it on every read. The `local ISO` cases also format every timestamp
+The paired timestamp benchmarks call `TaskList.list()`, then copy and freeze
+each result so both cases pay the same copying cost. The `string` cases
+keep the stored UTC text. The `Instant` cases parse it on every read.
+The `local ISO` cases also format every timestamp
 as the CLI does, and `API JSON` measures reading and serializing the raw
 API results with `JSON.stringify`.
 
