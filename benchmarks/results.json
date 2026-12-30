@@ -1,0 +1,210 @@
+{
+  "timestamp": "2026-12-30T10:52:50.584Z",
+  "node": "v26.15.1",
+  "results": {
+    "get by ID / 10": {
+      "mean": 146834.94431913493,
+      "median": 142786.44038254756,
+      "min": 133914.74652449385,
+      "max": 161964.63097371112,
+      "stddev": 9460.32779952106,
+      "coefficientOfVariation": 0.0644283133241072,
+      "confidenceInterval": {
+        "lower": 139701.40664861054,
+        "upper": 153968.4819896593
+      },
+      "medianConfidenceInterval": {
+        "lower": 138114.236415,
+        "upper": 159993.823231
+      },
+      "skewness": 0.4137519068265188
+    },
+    "list directory / 10": {
+      "mean": 67108.77174354949,
+      "median": 67709.08193312277,
+      "min": 62617.40763932373,
+      "max": 71002.66196079957,
+      "stddev": 2779.2298121210392,
+      "coefficientOfVariation": 0.04141380835789443,
+      "confidenceInterval": {
+        "lower": 65013.10583049564,
+        "upper": 69204.43765660336
+      },
+      "medianConfidenceInterval": {
+        "lower": 62782.439423,
+        "upper": 70298.632191
+      },
+      "skewness": -0.4334400904579618
+    },
+    "list global / 10": {
+      "mean": 74616.30993290723,
+      "median": 74232.59829350669,
+      "min": 68185.59628372136,
+      "max": 82548.69082935638,
+      "stddev": 4228.985318447083,
+      "coefficientOfVariation": 0.05667641997104468,
+      "confidenceInterval": {
+        "lower": 71427.39158995429,
+        "upper": 77805.22827586017
+      },
+      "medianConfidenceInterval": {
+        "lower": 70519.357439,
+        "upper": 81110.499327
+      },
+      "skewness": 0.5380132649395785
+    },
+    "list all / 30": {
+      "mean": 40674.186868674726,
+      "median": 40795.09361418357,
+      "min": 39387.427040945695,
+      "max": 42346.414846653046,
+      "stddev": 832.0583016370496,
+      "coefficientOfVariation": 0.020456667131995215,
+      "confidenceInterval": {
+        "lower": 40046.78917305447,
+        "upper": 41301.58456429498
+      },
+      "medianConfidenceInterval": {
+        "lower": 39653.998591,
+        "upper": 41260.154879
+      },
+      "skewness": 0.20839052357906312
+    },
+    "add + delete dense / 10": {
+      "mean": 56680.370530393746,
+      "median": 57938.45118650634,
+      "min": 51611.29428532912,
+      "max": 59426.164906597376,
+      "stddev": 2889.827859488353,
+      "coefficientOfVariation": 0.050984632465286006,
+      "confidenceInterval": {
+        "lower": 54501.319800718156,
+        "upper": 58859.421260069335
+      },
+      "medianConfidenceInterval": {
+        "lower": 52361.691135,
+        "upper": 59346.780159
+      },
+      "skewness": -0.7684726658295362
+    },
+    "add + delete gap / 10": {
+      "mean": 69451.97209586063,
+      "median": 69398.06132827609,
+      "min": 66608.38433037758,
+      "max": 71904.29538284543,
+      "stddev": 1676.8759850456092,
+      "coefficientOfVariation": 0.02414439697595789,
+      "confidenceInterval": {
+        "lower": 68187.51101056168,
+        "upper": 70716.43318115956
+      },
+      "medianConfidenceInterval": {
+        "lower": 67889.004543,
+        "upper": 71555.874815
+      },
+      "skewness": -0.02101191937006233
+    },
+    "get by ID / 1000": {
+      "mean": 144155.68829835847,
+      "median": 145865.64415811445,
+      "min": 129450.5336177534,
+      "max": 152138.49288718315,
+      "stddev": 6810.486560699379,
+      "coefficientOfVariation": 0.04724396686035546,
+      "confidenceInterval": {
+        "lower": 139020.2226589236,
+        "upper": 149291.15393779334
+      },
+      "medianConfidenceInterval": {
+        "lower": 138052.370431,
+        "upper": 150696.099839
+      },
+      "skewness": -0.7972336774945737
+    },
+    "list directory / 1000": {
+      "mean": 1271.9304023717161,
+      "median": 1282.7640839823466,
+      "min": 941.5069506044498,
+      "max": 1420.1813017651646,
+      "stddev": 123.77877143537313,
+      "coefficientOfVariation": 0.09731567954077358,
+      "confidenceInterval": {
+        "lower": 1178.5954479643135,
+        "upper": 1365.2653567791187
+      },
+      "medianConfidenceInterval": {
+        "lower": 1219.665919,
+        "upper": 1379.770367
+      },
+      "skewness": -1.6488338834252767
+    },
+    "list global / 1000": {
+      "mean": 1585.3062072956013,
+      "median": 1584.8425730719732,
+      "min": 1538.5897148200884,
+      "max": 1623.596309663004,
+      "stddev": 26.920636729432168,
+      "coefficientOfVariation": 0.016981348212441873,
+      "confidenceInterval": {
+        "lower": 1565.0074800579278,
+        "upper": 1605.604934533275
+      },
+      "medianConfidenceInterval": {
+        "lower": 1548.574719,
+        "upper": 1621.630975
+      },
+      "skewness": -0.21366604648090912
+    },
+    "list all / 3000": {
+      "mean": 555.6202242741169,
+      "median": 554.3929367876291,
+      "min": 536.2187766173973,
+      "max": 574.4272127769156,
+      "stddev": 12.596094958747209,
+      "coefficientOfVariation": 0.022670332015367545,
+      "confidenceInterval": {
+        "lower": 546.1216398544926,
+        "upper": 565.1188086937412
+      },
+      "medianConfidenceInterval": {
+        "lower": 536.698879,
+        "upper": 572.964863
+      },
+      "skewness": -0.04027651904777102
+    },
+    "add + delete dense / 1000": {
+      "mean": 2949.9369489335054,
+      "median": 2960.4777255756635,
+      "min": 2914.018249039285,
+      "max": 2970.8120685081144,
+      "stddev": 21.450179056693017,
+      "coefficientOfVariation": 0.007271402551314843,
+      "confidenceInterval": {
+        "lower": 2933.7625919340444,
+        "upper": 2966.1113059329673
+      },
+      "medianConfidenceInterval": {
+        "lower": 2918.121471,
+        "upper": 2967.470079
+      },
+      "skewness": -0.79497301268517
+    },
+    "add + delete gap / 1000": {
+      "mean": 57192.342734934566,
+      "median": 60564.56605434135,
+      "min": 35915.29334965133,
+      "max": 66977.18181183725,
+      "stddev": 10951.053339239288,
+      "coefficientOfVariation": 0.19147761423226506,
+      "confidenceInterval": {
+        "lower": 48934.661860673026,
+        "upper": 65450.02360919612
+      },
+      "medianConfidenceInterval": {
+        "lower": 36044.799999,
+        "upper": 66922.479615
+      },
+      "skewness": -1.2645087699491777
+    }
+  }
+}

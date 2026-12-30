@@ -7,7 +7,7 @@ import markdown from '@cto.af/eslint-config/markdown.js';
 import ts from '@cto.af/eslint-config/ts.js';
 
 export default defineConfig(
-  globalIgnores(['.build/**', 'lib/**', 'docs/**']),
+  globalIgnores(['.build/**', 'lib/**', 'docs/**', 'benchmarks/results.json']),
   es6,
   ts,
   jsdoc,
@@ -20,7 +20,7 @@ export default defineConfig(
   jts,
   markdown,
   {
-    files: ['src/cli.ts'],
-    rules: {'no-console': 'off'},
+    files: ['benchmarks/**/*.ts'],
+    settings: {n: {version: '>=26.9.0'}},
   }
 );

@@ -29,9 +29,12 @@
     "docs": "typedoc && npm run ts",
     "ts": "tsc -b",
     "build": "typedoc && npm test && npm run lint && npm pack --dry-run",
-    "postts": "node -r fs -e \"fs.chmodSync('lib/cli.js', 0o755)\""
+    "postts": "node -r fs -e \"fs.chmodSync('lib/cli.js', 0o755)\"",
+    "prebenchmark": "npm run ts",
+    "benchmark": "node --experimental-bench --bench --bench-reporter=@cto.af/bench/reporter --bench-warmup=4 --bench-samples=10 benchmarks/*.bench.ts"
   },
   "devDependencies": {
+    "@cto.af/bench": "^0.0.0",
     "@cto.af/eslint-config": "^7.0.7",
     "@cto.af/ncurc": "^0.0.4",
     "@eslint/markdown": "^9.1.0",

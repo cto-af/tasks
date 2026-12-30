@@ -87,3 +87,18 @@ t completions | source
 
 Run `pnpm test` for the Node test suite with c8 coverage. The full build
 also generates API documentation, runs ESLint and checks package contents.
+
+## Benchmarks
+
+Run `pnpm benchmark` with Node.js 26.9 or newer. The script compiles the
+project and uses `@cto.af/bench` with Node's experimental benchmark runner.
+
+Each in-memory database has two directories and one global list, with
+10 or 1,000 tasks per list. The suite measures ID lookup, listing one or
+all scopes, and adding then deleting a task in one transaction. The dense
+list has consecutive IDs starting at zero. The other directory has ID 1
+free. Deleting the new row restores the starting state for each iteration.
+These rates exclude disk I/O, CLI startup and output formatting.
+
+Successful full local runs compare against and update
+`benchmarks/results.json`. Compare runs on the same machine and Node version.
