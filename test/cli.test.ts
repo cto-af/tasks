@@ -421,3 +421,12 @@ test('watch propagates a blocked output stream failure', {timeout: 3000}, async 
   await run(['add', 'example']);
   await assert.rejects(done, /output failed/u);
 });
+
+test('watch stops when the output stream closes', {timeout: 2000}, async t => {
+  await fixture(t);
+  const stdout = new PassThrough();
+  const program = createProgram({stdout, onWatchReady: () => stdout.destroy()});
+  await program.parseAsync(['watch'], {from: 'user'});
+  assert.equal(stdout.destroyed, true);
+  await createProgram({stdout}).parseAsync(['watch'], {from: 'user'});
+});

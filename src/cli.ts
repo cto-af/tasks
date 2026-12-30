@@ -11,11 +11,9 @@ import {
   milliseconds,
   parseId,
   scope,
-  snapshot,
 } from './utils.js';
-import {type Task, count, databasePath, get, insert, list, openTasks, write} from './index.js';
+import {type Task, type TaskChange, count, databasePath, get, insert, list, openTasks, watch, write} from './index.js';
 import type {Readable} from 'node:stream';
-import {setTimeout as delay} from 'node:timers/promises';
 import {edit} from './editor.js';
 import {once} from 'node:events';
 import path from 'node:path';
@@ -143,9 +141,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     display(list(db, cwd, search), opts);
   }
 
-  type Action = 'ad' | 'rm' | 'ed';
-
-  function watchRecord(action: Action, task: Task, opts: View): string {
+  function watchRecord({action, task}: TaskChange, opts: View): string {
     const id = task.id.toString(36);
     const end = opts.null ? '\0' : '\n';
     if (opts.json) {
@@ -171,51 +167,37 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .option('--timeout <ms>', 'stop watching after this many milliseconds', value => milliseconds(value, 0))
     .action(async (opts: View & {poll: number; timeout?: number}) => {
       const cwd = opts.all ? undefined : await scope(opts);
-      using db = await openTasks();
-      const version = db.prepare('PRAGMA data_version');
-      let {signal} = options;
+      if (stdout.destroyed) {
+        return;
+      }
+      const closed = new AbortController();
+      const signals = [closed.signal];
+      if (options.signal) {
+        signals.push(options.signal);
+      }
       if (opts.timeout !== undefined) {
-        const timeout = AbortSignal.timeout(opts.timeout);
-        signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+        signals.push(AbortSignal.timeout(opts.timeout));
       }
-      async function emit(action: Action, task: Task): Promise<void> {
-        if (!stdout.write(watchRecord(action, task, opts))) {
-          await once(stdout, 'drain', {signal});
-        }
-      }
-
-      let previous = version.get()?.data_version;
-      let seen = snapshot(list(db, cwd));
-      options.onWatchReady?.();
+      const signal = AbortSignal.any(signals);
+      const stop = (): void => closed.abort();
+      stdout.once('close', stop);
       try {
-        while (!signal?.aborted && !stdout.destroyed) {
-          await delay(opts.poll, undefined, {signal});
-          const current = version.get()?.data_version;
-          if (current === previous) {
-            continue;
+        const changes = watch(cwd, {
+          poll: opts.poll,
+          signal,
+          onReady: () => options.onWatchReady?.(),
+        });
+        for await (const change of changes) {
+          if (!stdout.write(watchRecord(change, opts))) {
+            await once(stdout, 'drain', {signal});
           }
-          previous = current;
-          const next = snapshot(list(db, cwd));
-          // Report a removal before any new task reusing the same ID.
-          for (const [key, old] of seen) {
-            const task = next.get(key);
-            if (!task) {
-              await emit('rm', old);
-            } else if (old.description !== task.description) {
-              await emit('ed', task);
-            }
-          }
-          for (const [key, task] of next) {
-            if (!seen.has(key)) {
-              await emit('ad', task);
-            }
-          }
-          seen = next;
         }
       } catch (error) {
-        if (!(signal?.aborted && error instanceof Error && error.name === 'AbortError')) {
+        if (!(signal.aborted && error instanceof Error && error.name === 'AbortError')) {
           throw error;
         }
+      } finally {
+        stdout.off('close', stop);
       }
     });
 

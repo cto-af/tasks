@@ -1,4 +1,4 @@
-import {count, databasePath, get, insert, list, openTasks, write} from '@cto.af/tasks';
+import {count, databasePath, get, insert, list, openTasks, watch, write} from '@cto.af/tasks';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
 import {fixture} from './fixture.ts';
@@ -113,4 +113,30 @@ test('count distinguishes empty, directory, global and all scopes', async () => 
   assert.equal(count(db, path.join(cwd, 'other')), 0);
   assert.equal(count(db, null), 1);
   assert.equal(count(db, undefined), 3);
+});
+
+test('watch reports committed changes from another connection', {timeout: 3000}, async t => {
+  const {file} = await fixture(t);
+  using db = await openTasks(file);
+  write(db, () => insert(db, null, 'original'));
+  const controller = new AbortController();
+  const changes = watch(null, {
+    file,
+    poll: 5,
+    signal: AbortSignal.any([controller.signal, t.signal]),
+    onReady() {
+      write(db, () => {
+        db.exec('DELETE FROM tasks');
+        insert(db, null, 'replacement', '2026-01-01T00:00:00.000Z');
+      });
+    },
+  });
+  const events = [];
+  for await (const {action, task} of changes) {
+    events.push([action, task.id, task.description]);
+    if (events.length === 2) {
+      controller.abort();
+    }
+  }
+  assert.deepEqual(events, [['rm', 0, 'original'], ['ad', 0, 'replacement']]);
 });

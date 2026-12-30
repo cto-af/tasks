@@ -1,4 +1,5 @@
 import * as sqlite from 'node:sqlite';
+import {setTimeout as delay} from 'node:timers/promises';
 import envPaths from 'env-paths';
 import {mkdir} from 'node:fs/promises';
 import path from 'node:path';
@@ -187,4 +188,96 @@ export function insert(
   db.prepare('INSERT INTO tasks (id, cwd, created, description) VALUES (?, ?, ?, ?)')
     .run(id, cwd, created, description);
   return id;
+}
+
+export interface WatchOptions {
+  /** Database file. Defaults to the configured task database. */
+  file?: string;
+
+  /** Milliseconds between checks. Defaults to 500. */
+  poll?: number;
+
+  /** Abort to stop watching. */
+  signal?: AbortSignal;
+
+  /** Called once the initial snapshot is complete. */
+  onReady?(): void;
+}
+
+export interface TaskChange {
+  action: 'ad' | 'rm' | 'ed';
+  task: Task;
+}
+
+/**
+ * Index tasks for watch comparisons. Edits preserve creation time,
+ * while a new task can reuse a deleted task's ID.
+ *
+ * @param tasks Tasks visible to the watcher.
+ * @returns Tasks keyed by scope, ID and creation time.
+ */
+function snapshot(tasks: Task[]): Map<string, Task> {
+  const result = new Map<string, Task>();
+  for (const task of tasks) {
+    const {cwd, id, created} = task;
+    result.set(JSON.stringify([cwd, id, created]), task);
+  }
+  return result;
+}
+
+/**
+ * Watch commits from other connections using a dedicated SQLite connection.
+ * Changes between polls are coalesced. The initial list is not emitted.
+ *
+ * @param cwd Directory or null for global tasks. Use undefined for all lists.
+ * @param options Database, polling and cancellation settings.
+ * @yields Added or edited tasks, or the last known value of removed tasks.
+ */
+export async function *watch(
+  cwd: string | null | undefined,
+  options: WatchOptions = {}
+): AsyncGenerator<TaskChange> {
+  const {file, poll = 500, signal, onReady} = options;
+  using db = await openTasks(file);
+  const version = db.prepare('PRAGMA data_version');
+  let previous = version.get()?.data_version;
+  let seen = snapshot(list(db, cwd));
+  onReady?.();
+  while (!signal?.aborted) {
+    try {
+      await delay(poll, undefined, {signal});
+    } catch (error) {
+      if (signal?.aborted) {
+        return;
+      }
+      throw error;
+    }
+    const current = version.get()?.data_version;
+    if (current === previous) {
+      continue;
+    }
+    previous = current;
+    const next = snapshot(list(db, cwd));
+    // Report a removal before any new task reusing the same ID.
+    for (const [key, old] of seen) {
+      if (signal?.aborted) {
+        return;
+      }
+      const task = next.get(key);
+      if (!task) {
+        yield {action: 'rm', task: old};
+      } else if (old.description !== task.description) {
+        yield {action: 'ed', task};
+      }
+    }
+    for (const [key, task] of next) {
+      if (signal?.aborted) {
+        return;
+      }
+      if (!seen.has(key)) {
+        yield {action: 'ad', task};
+      }
+    }
+    seen = next;
+  }
 }

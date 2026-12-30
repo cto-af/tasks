@@ -1,6 +1,5 @@
 import {realpath, stat} from 'node:fs/promises';
 import {InvalidArgumentError} from 'commander';
-import type {Task} from './index.js';
 import type {Writable} from 'node:stream';
 import {homedir} from 'node:os';
 import path from 'node:path';
@@ -108,22 +107,6 @@ export function localTime(created: string, zone: string): string {
   return Temporal.Instant.from(created)
     .toZonedDateTimeISO(zone)
     .toString({timeZoneName: 'never', fractionalSecondDigits: 0});
-}
-
-/**
- * Index tasks for watch comparisons. Edits preserve creation time,
- * while a new task can reuse a deleted task's ID.
- *
- * @param tasks Tasks visible to the watcher.
- * @returns Tasks keyed by scope, ID and creation time.
- */
-export function snapshot(tasks: Task[]): Map<string, Task> {
-  const result = new Map<string, Task>();
-  for (const task of tasks) {
-    const {cwd, id, created} = task;
-    result.set(JSON.stringify([cwd, id, created]), task);
-  }
-  return result;
 }
 
 /**
