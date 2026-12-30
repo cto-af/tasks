@@ -1,10 +1,10 @@
 function __cto_tasks_complete
     set -l tokens (commandline -opc)
-    argparse g/global C/directory= q/quiet j/json a/all l/long ids h/help -- $tokens[2..-1]
+    argparse g/global C/directory= q/quiet j/json a/all l/long 0/null ids h/help -- $tokens[2..-1]
     or return
 
     if not set -q argv[1]
-        printf '%s\n' add ls list show find count edit del done rm mv which completions
+        printf '%s\n' add ls list show find count edit del done rm mv watch which completions
         return
     end
 
@@ -39,3 +39,4 @@ complete -c t -s a -l all -d 'Include all lists'
 complete -c t -s l -l long -d 'Show timestamps and full descriptions'
 complete -c t -s h -l help -d 'Show help'
 complete -c t -n '__fish_seen_subcommand_from list ls' -l ids -d 'Print IDs only'
+complete -c t -n '__fish_seen_subcommand_from watch' -s 0 -l null -d 'Terminate records with NUL'

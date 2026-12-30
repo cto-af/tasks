@@ -30,6 +30,7 @@ t done 0
 | `t edit <id> [description]` | Replace the text or open `$EDITOR` (fallbacks are `$VISUAL` and `vi`). |
 | `t del <id>...`, `t done <id>...`, `t rm <id>...` | Permanently remove tasks. If any ID is missing, keep them all. |
 | `t find <query>` | Search descriptions with SQLite FTS5. |
+| `t watch` | Print additions, edits and removals. Stop with Ctrl-C. |
 | `t which` | Print the absolute SQLite database path without opening it. |
 | `t count` | Print the number of tasks. |
 | `t mv <id> <dir>` | Move to an existing directory, keeping the creation time. Print the destination ID. |
@@ -43,6 +44,29 @@ are preserved. Trailing line breaks are removed and blank tasks are rejected.
 Each list reuses its lowest free base36 ID, starting at `0` and continuing
 through `9`, `a` to `z`, then `10`. Input accepts either case. IDs carry no
 priority or age information. There is no archive.
+
+## Watch
+
+`t watch` skips the initial list and reports changes in the
+current directory. Use `-g` for global tasks, `-C` for another directory or
+`--all` for every list.
+
+Each record contains the ID, action and full description, including embedded
+newlines. `ad` and `ed` show the new text. `rm` shows the last observed text.
+`-l` inserts the creation timestamp after the action. Fields are
+separated by two spaces. `-0` (`--null`) replaces the final newline with
+a NUL byte. Use `-j` for one JSON object per change, including `action` and `cwd`.
+
+```fish
+t watch -gl
+t watch --all -0 | while read -z task
+    printf '%s\n' "$task"
+end
+```
+
+Watch compares snapshots every 500 ms. Intermediate changes between polls
+can be missed. A move produces `rm` in the source list and `ad` in the
+destination list.
 
 ## Search
 
@@ -63,14 +87,17 @@ the same scope and oldest-first order as `t ls`. See the
 
 ## Scope and output
 
+Text output right-aligns IDs in a field at least two characters wide.
+JSON and `--ids` return unpadded IDs.
+
 Terminal output highlights IDs and scopes and dims timestamps. Set
 `NO_COLOR=1` to disable styling. Pipes, JSON and `--ids` stay plain.
 
 - `-g, --global` selects the global list from any directory.
 - `-C, --directory <path>` selects a different working directory.
-- `-a, --all` includes every list for list, find and count. Choose only one
+- `-a, --all` includes every list for list, find, count and watch. Choose only one
   of these three scope options.
-- `-l, --long` shows creation times and full descriptions for list and find.
+- `-l, --long` shows creation times and full descriptions for list, find and watch.
   The compact view marks multiline tasks with an ellipsis.
 - `-j, --json` prints full task objects for list, find and show. Global
   tasks have a null `cwd`. Add and move print a JSON string ID.

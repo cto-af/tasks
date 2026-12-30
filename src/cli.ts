@@ -3,8 +3,10 @@ import {Command, Option} from 'commander';
 import type {Readable, Writable} from 'node:stream';
 import {type Task, count, databasePath, get, insert, list, openTasks, write} from './index.js';
 import {readFile, realpath, stat} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
 import {edit} from './editor.js';
 import {homedir} from 'node:os';
+import {once} from 'node:events';
 import path from 'node:path';
 import {text as readText} from 'node:stream/consumers';
 import {styleText} from 'node:util';
@@ -12,9 +14,15 @@ import {styleText} from 'node:util';
 type Output = Writable & {isTTY?: boolean; columns?: number};
 
 export interface ProgramOptions {
+  /** Cancel a running watch command. */
+  signal?: AbortSignal;
+
   stdin?: Readable;
   stdout?: Output;
   stderr?: Output;
+
+  /** Called after watch captures the initial task list. */
+  onWatchReady?(): void;
 }
 
 /**
@@ -52,17 +60,21 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .option('-C, --directory <path>', 'select another directory')
     .option('-q, --quiet', 'suppress confirmation output')
     .option('-j, --json', 'print JSON')
-    .addOption(new Option('-a, --all', 'all lists (list, find, count)')
+    .addOption(new Option('-a, --all', 'all lists (list, find, count, watch)')
       .conflicts(['global', 'directory']))
-    .option('-l, --long', 'timestamps and full descriptions (list, find)')
+    .option('-l, --long', 'include timestamps (list, find, watch)')
+    .option('-0, --null', 'terminate watch records with a NUL byte')
     .configureHelp({showGlobalOptions: true, sortOptions: true})
     .hook('preAction', (_, cmd) => {
-      const {all, long} = cmd.optsWithGlobals();
-      if (all && !['list', 'find', 'count'].includes(cmd.name())) {
-        cmd.error('--all requires list, find or count');
+      const {all, long, null: nul} = cmd.optsWithGlobals();
+      if (nul && cmd.name() !== 'watch') {
+        cmd.error('--null requires watch');
       }
-      if (long && !['list', 'find'].includes(cmd.name())) {
-        cmd.error('--long requires list or find');
+      if (all && !['list', 'find', 'count', 'watch'].includes(cmd.name())) {
+        cmd.error('--all requires list, find, count or watch');
+      }
+      if (long && !['list', 'find', 'watch'].includes(cmd.name())) {
+        cmd.error('--long requires list, find or watch');
       }
     });
 
@@ -106,10 +118,15 @@ export function createProgram(options: ProgramOptions = {}): Command {
     return stdout.isTTY ? styleText(format, text, {stream: stdout}) : text;
   }
 
+  function formatId(value: string, plain = false): string {
+    const padded = value.padStart(2);
+    return plain ? padded : style('cyan', padded);
+  }
+
   function confirm({quiet, json}: View, id: number): void {
     if (!quiet) {
       const value = id.toString(36);
-      printLine(json ? JSON.stringify(value) : style('cyan', value));
+      printLine(json ? JSON.stringify(value) : formatId(value));
     }
   }
 
@@ -125,36 +142,46 @@ export function createProgram(options: ProgramOptions = {}): Command {
     all?: boolean;
     long?: boolean;
     ids?: boolean;
+    null?: boolean;
     json?: boolean;
     quiet?: boolean;
     global?: boolean;
     directory?: string;
   }
 
+  function localTime(created: string, zone: string): string {
+    return Temporal.Instant.from(created)
+      .toZonedDateTimeISO(zone)
+      .toString({timeZoneName: 'never', fractionalSecondDigits: 0});
+  }
+
   function display(tasks: Task[], opts: View, single = false): void {
-    const zone = Temporal.Now.timeZoneId();
-    const rows = tasks.map(task => ({
-      ...task,
-      id: task.id.toString(36),
-      created: Temporal.Instant.from(task.created)
-        .toZonedDateTimeISO(zone)
-        .toString({timeZoneName: 'never', fractionalSecondDigits: 0}),
-    }));
+    let zone: string | undefined;
     if (opts.json) {
+      const jsonZone = Temporal.Now.timeZoneId();
+      const rows = tasks.map(task => ({
+        ...task,
+        id: task.id.toString(36),
+        created: localTime(task.created, jsonZone),
+      }));
       printLine(JSON.stringify(single ? rows[0] : rows));
       return;
     }
-    for (const {id, cwd, created, description} of rows) {
-      const fields = [opts.ids ? id : style('cyan', id)];
-      if (!opts.ids) {
-        if (opts.all) {
-          fields.push(style(cwd === null ? 'magenta' : 'green', label(cwd)));
-        }
-        if (opts.long) {
-          fields.push(style('dim', created), description);
-        } else {
-          fields.push(description.replace(/[\r\n].*$/su, ' …'));
-        }
+    for (const {id, cwd, created, description} of tasks) {
+      const value = id.toString(36);
+      if (opts.ids) {
+        printLine(value);
+        continue;
+      }
+      const fields = [formatId(value)];
+      if (opts.all) {
+        fields.push(style(cwd === null ? 'magenta' : 'green', label(cwd)));
+      }
+      if (opts.long) {
+        zone ??= Temporal.Now.timeZoneId();
+        fields.push(style('dim', localTime(created, zone)), description);
+      } else {
+        fields.push(description.replace(/[\r\n].*$/su, ' …'));
       }
       printLine(fields.join('  '));
     }
@@ -165,6 +192,82 @@ export function createProgram(options: ProgramOptions = {}): Command {
     const cwd = opts.all ? undefined : await scope(opts);
     display(list(db, cwd, search), opts);
   }
+
+  type Action = 'ad' | 'rm' | 'ed';
+
+  function watchRecord(action: Action, task: Task, opts: View): string {
+    const id = task.id.toString(36);
+    const end = opts.null ? '\0' : '\n';
+    if (opts.json) {
+      const created = localTime(task.created, Temporal.Now.timeZoneId());
+      return JSON.stringify({...task, id, action, created}) + end;
+    }
+    const fields = [formatId(id, opts.null), action];
+    if (opts.long) {
+      const created = localTime(task.created, Temporal.Now.timeZoneId());
+      fields.push(opts.null ? created : style('dim', created));
+    }
+    fields.push(task.description);
+    return fields.join('  ') + end;
+  }
+
+  program.command('watch').description('Print task additions, edits and removals')
+    .action(async (_, cmd: Command) => {
+      const opts = cmd.optsWithGlobals<View>();
+      const cwd = opts.all ? undefined : await scope(opts);
+      using db = await openTasks();
+      const version = db.prepare('PRAGMA data_version');
+      // An edit retains the creation time. Deleted IDs can be reused.
+      function snapshot(): Map<string, Task> {
+        const tasks = new Map<string, Task>();
+        for (const task of list(db, cwd)) {
+          const {cwd: dir, id, created} = task;
+          tasks.set(JSON.stringify([dir, id, created]), task);
+        }
+        return tasks;
+      }
+
+      const {signal} = options;
+      async function emit(action: Action, task: Task): Promise<void> {
+        if (!stdout.write(watchRecord(action, task, opts))) {
+          await once(stdout, 'drain', {signal});
+        }
+      }
+
+      let previous = version.get()?.data_version;
+      let seen = snapshot();
+      options.onWatchReady?.();
+      try {
+        while (!signal?.aborted && !stdout.destroyed) {
+          await delay(500, undefined, {signal});
+          const current = version.get()?.data_version;
+          if (current === previous) {
+            continue;
+          }
+          previous = current;
+          const next = snapshot();
+          // Report a removal before any new task reusing the same ID.
+          for (const [key, old] of seen) {
+            const task = next.get(key);
+            if (!task) {
+              await emit('rm', old);
+            } else if (old.description !== task.description) {
+              await emit('ed', task);
+            }
+          }
+          for (const [key, task] of next) {
+            if (!seen.has(key)) {
+              await emit('ad', task);
+            }
+          }
+          seen = next;
+        }
+      } catch (error) {
+        if (!(signal?.aborted && error instanceof Error && error.name === 'AbortError')) {
+          throw error;
+        }
+      }
+    });
 
   program.command('which').description('Print the SQLite database path')
     .action((_, cmd: Command) => {

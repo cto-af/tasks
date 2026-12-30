@@ -1,7 +1,8 @@
-import {PassThrough, Readable} from 'node:stream';
+import {PassThrough, Readable, Writable} from 'node:stream';
 import {insert, openTasks, write} from '@cto.af/tasks';
 import {readFile, readdir, writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import {setTimeout as delay} from 'node:timers/promises';
 import {fixture} from './fixture.ts';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -30,18 +31,18 @@ async function run(args: string[], input = ''): Promise<string> {
 
 test('each list allocates independent IDs and reuses gaps', async t => {
   const {dir} = await fixture(t);
-  assert.equal(await run(['add', 'first']), '0');
-  assert.equal(await run(['add', 'second']), '1');
-  assert.equal(await run(['add', '-g', 'global']), '0');
-  assert.equal(await run(['-C', dir, 'add', 'other']), '0');
+  assert.equal(await run(['add', 'first']), ' 0');
+  assert.equal(await run(['add', 'second']), ' 1');
+  assert.equal(await run(['add', '-g', 'global']), ' 0');
+  assert.equal(await run(['-C', dir, 'add', 'other']), ' 0');
   await assert.rejects(run(['del', '0', '9']), /No task 9/u);
   assert.equal(await run(['count']), '2');
   await run(['done', '0']);
-  assert.equal(await run(['add', '--', '-third']), '0');
-  assert.equal(await run([]), '1  second\n0  -third');
-  assert.equal(await run(['ls', '-g']), '0  global');
+  assert.equal(await run(['add', '--', '-third']), ' 0');
+  assert.equal(await run([]), ' 1  second\n 0  -third');
+  assert.equal(await run(['ls', '-g']), ' 0  global');
   const long = await run(['ls', '-l', '-g']);
-  assert.match(long, /^0 {2}\d{4}-.*global$/u);
+  assert.match(long, /^ 0 {2}\d{4}-.*global$/u);
   assert.equal(await run(['ls', '-lg']), long);
   assert.equal(await run(['ls', '-gl']), long);
   assert.equal(await run(['find', '-lg', 'global']), long);
@@ -50,7 +51,7 @@ test('each list allocates independent IDs and reuses gaps', async t => {
   await assert.rejects(run(['add', '-l', 'invalid']), /--long requires/u);
   await assert.rejects(run(['ls', '-ag']), /cannot be used/u);
   await assert.rejects(run(['-C', dir, 'ls', '-lg']), /cannot be used/u);
-  assert.equal(await run(['list', '-C', dir]), '0  other');
+  assert.equal(await run(['list', '-C', dir]), ' 0  other');
   assert.equal(await run(['count', '--all']), '4');
   assert.match(await run(['ls', '-a']), /\[global\] {2}global/u);
   await assert.rejects(run(['ls', '-ga']), /cannot be used/u);
@@ -67,7 +68,7 @@ test('rm deletes multiple tasks atomically in the selected list', async t => {
   await assert.rejects(run(['rm', '-g', '0', '2']), /No task 2/u);
   await run(['rm', '-g', '0', '1']);
   assert.equal(await run(['ls', '-g']), '');
-  assert.equal(await run([]), '0  local');
+  assert.equal(await run([]), ' 0  local');
 });
 
 test('stdin, local timestamps, editing and moving', async t => {
@@ -77,13 +78,13 @@ test('stdin, local timestamps, editing and moving', async t => {
   assert.equal(await run(['add', '-q', '-g', 'quiet']), '');
   await run(['del', '-g', '0']);
   await run(['add'], 'one\ntwo\r\n\n');
-  assert.equal(await run(['find', 'TWO']), '0  one …');
+  assert.equal(await run(['find', 'TWO']), ' 0  one …');
   const task = JSON.parse(await run(['show', '0', '-j']));
   assert.equal(task.description, 'one\ntwo');
   assert.match(task.created, /\+05:45$/u);
   await run(['edit', '0', 'changed']);
   await run(['add', '-C', dir, 'occupied']);
-  assert.equal(await run(['mv', '0', dir]), '1');
+  assert.equal(await run(['mv', '0', dir]), ' 1');
   assert.equal(await run(['count']), '0');
   const [moved] = JSON.parse(await run(['ls', '-aj']));
   assert.equal(moved.created, task.created);
@@ -100,9 +101,12 @@ test('base36 IDs accept uppercase input and reuse lowercase IDs', async t => {
     }
   });
   assert.equal(await run(['-g', 'add', 'next']), '10');
-  assert.match(await run(['show', '-g', 'A']), /^a {2}\[global\]/u);
+  const rows = (await run(['ls', '-g'])).split('\n');
+  assert.equal(rows[35], ' z  35');
+  assert.equal(rows[36], '10  next');
+  assert.match(await run(['show', '-g', 'A']), /^ a {2}\[global\]/u);
   await run(['del', '-g', 'A']);
-  assert.equal(await run(['add', '-g', 'again']), 'a');
+  assert.equal(await run(['add', '-g', 'again']), ' a');
   assert.equal(await run(['count', '-g']), '37');
 });
 
@@ -147,17 +151,17 @@ test('edit creates and updates tasks only on success', async t => {
   setEnv('EXIT_CODE', '1');
   await assert.rejects(run(['edit']), /Editor failed/u);
   await assert.rejects(run(['edit', '0']), /Editor failed/u);
-  assert.equal(await run([]), '0  original');
+  assert.equal(await run([]), ' 0  original');
   setEnv('EXIT_CODE', '0');
   await run(['edit', '0']);
-  assert.equal(await run([]), '0  edited');
+  assert.equal(await run([]), ' 0  edited');
   setEnv('EDIT_TEXT', '  ');
   await assert.rejects(run(['edit']), /Empty task description/u);
   setEnv('EDIT_TEXT', 'new task\n');
-  assert.equal(await run(['edit']), '1');
-  assert.equal(await run([]), '0  edited\n1  new task');
+  assert.equal(await run(['edit']), ' 1');
+  assert.equal(await run([]), ' 0  edited\n 1  new task');
   assert.equal(await run(['edit', '-gj']), '"0"');
-  assert.equal(await run(['ls', '-g']), '0  new task');
+  assert.equal(await run(['ls', '-g']), ' 0  new task');
 });
 
 test('which resolves the database path without creating it', async t => {
@@ -171,6 +175,17 @@ test('which resolves the database path without creating it', async t => {
   assert.equal(await run(['which']), ':memory:');
 });
 
+test('compact and ID-only lists skip timestamp conversion', async t => {
+  await fixture(t);
+  await run(['add', 'example']);
+  const zone = t.mock.method(Temporal.Now, 'timeZoneId');
+  const parse = t.mock.method(Temporal.Instant, 'from');
+  assert.equal(await run(['ls']), ' 0  example');
+  assert.equal(await run(['ls', '-l', '--ids']), '0');
+  assert.equal(zone.mock.callCount(), 0);
+  assert.equal(parse.mock.callCount(), 0);
+});
+
 test('stored UTC timestamps use the local offset at each instant', async t => {
   const {file, setEnv} = await fixture(t);
   setEnv('TZ', 'America/Denver');
@@ -180,16 +195,16 @@ test('stored UTC timestamps use the local offset at each instant', async t => {
     insert(db, null, 'before', '2026-03-08T08:59:59.999Z');
   });
   assert.equal(await run(['ls', '-lg']), [
-    '1  2026-03-08T01:59:59-07:00  before',
-    '0  2026-03-08T03:00:00-06:00  after',
+    ' 1  2026-03-08T01:59:59-07:00  before',
+    ' 0  2026-03-08T03:00:00-06:00  after',
   ].join('\n'));
 });
 
 test('piped task output stays plain even when color is forced', async t => {
   const {setEnv} = await fixture(t);
   setEnv('FORCE_COLOR', '1');
-  assert.equal(await run(['add', '-g', 'example']), '0');
-  assert.equal(await run(['ls', '-a']), '0  [global]  example');
+  assert.equal(await run(['add', '-g', 'example']), ' 0');
+  assert.equal(await run(['ls', '-a']), ' 0  [global]  example');
   assert.equal(await run(['count', '-g']), '1');
   assert.equal(await run(['ls', '-g', '--ids']), '0');
 });
@@ -217,7 +232,7 @@ test('moving within a list keeps the ID and rejects file destinations', async t 
   await run(['add', 'second']);
   await run(['rm', '0']);
   const before = await run(['ls', '-j']);
-  assert.equal(await run(['mv', '1', '.']), '1');
+  assert.equal(await run(['mv', '1', '.']), ' 1');
   await assert.rejects(run(['mv', '1', file]), /Expected a directory/u);
   assert.equal(await run(['ls', '-j']), before);
 });
@@ -236,7 +251,7 @@ test('an editor cannot overwrite a concurrent change', async t => {
     createProgram().parseAsync(['edit', '0'], {from: 'user'}),
     /Task changed during editing/u
   );
-  assert.equal(await run([]), '0  newer');
+  assert.equal(await run([]), ' 0  newer');
 });
 
 test('TTY output styles task IDs and keeps machine output plain', async t => {
@@ -248,7 +263,7 @@ test('TTY output styles task IDs and keeps machine output plain', async t => {
   const program = createProgram({stdout});
   assert.equal(program.configureOutput().getOutHasColors?.(), true);
   await program.parseAsync(['add', 'example'], {from: 'user'});
-  assert.equal(stdout.read().toString(), '\x1B[36m0\x1B[39m\n');
+  assert.equal(stdout.read().toString(), '\x1B[36m 0\x1B[39m\n');
   await createProgram({stdout}).parseAsync(['ls', '--ids'], {from: 'user'});
   assert.equal(stdout.read().toString(), '0\n');
   await createProgram({stdout}).parseAsync(['ls', '-j'], {from: 'user'});
@@ -261,9 +276,9 @@ test('find supports FTS5 expressions and tracks edits, moves and deletion', asyn
   await run(['add', '-g', 'Parser release notes']);
   await run(['add', '-C', dir, 'Review notes']);
   assert.equal(await run(['find', 'parse']), '');
-  assert.equal(await run(['find', 'par* AND review']), '0  Review parser');
-  assert.equal(await run(['find', '-g', '"release notes"']), '0  Parser release notes');
-  assert.equal(await run(['find', '-C', dir, 'review NOT parser']), '0  Review notes');
+  assert.equal(await run(['find', 'par* AND review']), ' 0  Review parser');
+  assert.equal(await run(['find', '-g', '"release notes"']), ' 0  Parser release notes');
+  assert.equal(await run(['find', '-C', dir, 'review NOT parser']), ' 0  Review notes');
   const all = JSON.parse(await run(['find', '-aj', 'parser OR notes']));
   assert.deepEqual(all.map((task: {description: string}) => task.description), [
     'Review parser',
@@ -274,8 +289,106 @@ test('find supports FTS5 expressions and tracks edits, moves and deletion', asyn
   assert.equal(await run(['find', 'parser']), '');
   await run(['mv', '0', dir]);
   assert.equal(await run(['find', 'docs']), '');
-  assert.equal(await run(['find', '-C', dir, 'docs']), '1  Finish docs');
+  assert.equal(await run(['find', '-C', dir, 'docs']), ' 1  Finish docs');
   await run(['rm', '-C', dir, '1']);
   assert.equal(await run(['find', '-a', 'docs']), '');
   await assert.rejects(run(['find', '"unfinished']), /unterminated string/u);
+});
+
+test('watch streams task changes only in the requested scope', {timeout: 5000}, async t => {
+  const {dir, setEnv} = await fixture(t);
+  setEnv('TZ', 'Asia/Kathmandu');
+  await run(['add', 'existing']);
+  await run(['add', 'remove me']);
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+
+  async function start(args: string[]): Promise<{
+    done: Promise<unknown>;
+    output(): string;
+  }> {
+    const ready = Promise.withResolvers<undefined>();
+    const stdout = new PassThrough();
+    let output = '';
+    stdout.setEncoding('utf8').on('data', chunk => {
+      output += chunk;
+    });
+    const program = createProgram({
+      stdout,
+      signal: controller.signal,
+      onWatchReady: () => ready.resolve(undefined),
+    });
+    const done = program.parseAsync(['watch', ...args], {from: 'user'});
+    await Promise.race([ready.promise, done]);
+    return {output: () => output, done};
+  }
+
+  await assert.rejects(run(['ls', '-0']), /--null requires watch/u);
+  const local = await start([]);
+  const global = await start(['-0gl']);
+  const all = await start(['--all', '-0']);
+  const other = await start(['-C', dir, '-j']);
+  await delay(550);
+  assert.equal(all.output(), '');
+  await run(['edit', '0', 'changed']);
+  await run(['rm', '1']);
+  await run(['add', 'one\ntwo']);
+  await run(['add', '-g', 'global']);
+  await run(['add', '-C', dir, 'other']);
+  await t.waitFor(() => {
+    assert.ok(local.output() && global.output() && other.output());
+    assert.ok(all.output().includes('other'));
+  });
+  const changes = [' 0  ed  changed', ' 1  rm  remove me', ' 1  ad  one\ntwo'];
+  assert.equal(local.output(), `${changes.join('\n')}\n`);
+  assert.match(global.output(), /^ 0 {2}ad {2}\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+05:45 {2}global\0$/u);
+  assert.deepEqual(all.output().split('\0'), [
+    ...changes,
+    ' 0  ad  global',
+    ' 0  ad  other',
+    '',
+  ]);
+  assert.equal(JSON.parse(other.output()).action, 'ad');
+  await run(['rm', '1']);
+  await run(['add', 'reused']);
+  await run(['edit', '-C', dir, '0', 'updated']);
+  await t.waitFor(() => {
+    assert.match(local.output(), /reused/u);
+    assert.match(other.output(), /updated/u);
+  });
+  changes.push(' 1  rm  one\ntwo', ' 1  ad  reused');
+  assert.equal(local.output(), `${changes.join('\n')}\n`);
+  await run(['rm', '-C', dir, '0']);
+  await t.waitFor(() => assert.match(other.output(), /"action":"rm"/u));
+  const events = other.output().trim()
+    .split('\n')
+    .map(line => JSON.parse(line));
+  const records = events.map(({action, description}) => [action, description]);
+  assert.deepEqual(records, [
+    ['ad', 'other'],
+    ['ed', 'updated'],
+    ['rm', 'updated'],
+  ]);
+  controller.abort();
+  await Promise.all([local.done, global.done, all.done, other.done]);
+});
+
+test('watch propagates a blocked output stream failure', {timeout: 3000}, async t => {
+  await fixture(t);
+  const ready = Promise.withResolvers<undefined>();
+  const stdout = new Writable({
+    highWaterMark: 1,
+    write(_chunk, _encoding, callback): void {
+      setImmediate(callback, new Error('output failed'));
+    },
+  });
+  const program = createProgram({
+    stdout,
+    signal: t.signal,
+    onWatchReady: () => ready.resolve(undefined),
+  });
+  const done = program.parseAsync(['watch', '-l'], {from: 'user'});
+  await Promise.race([ready.promise, done]);
+  await run(['add', 'example']);
+  await assert.rejects(done, /output failed/u);
 });
