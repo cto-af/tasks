@@ -1,4 +1,4 @@
-import {ExpiredRevisionError, TaskError, TaskNotFoundError, Tasks, UnsupportedSchemaError, VersionConflictError, add, addMany, changes, count, databasePath, edit, find, get, list, move, openTasks, prune, remove, removeMany, revision, watch} from '@cto.af/tasks';
+import {ExpiredRevisionError, TaskError, TaskNotFoundError, Tasks, UnsupportedSchemaError, VersionConflictError, add, addMany, changes, count, databasePath, edit, find, get, list, move, openTasks, prune, remove, removeMany, revision, snapshot, watch} from '@cto.af/tasks';
 import {insert, write} from '#storage';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
@@ -712,3 +712,63 @@ for (const memory of [true, false]) {
     }
   });
 }
+
+test('snapshots use list order and the database-wide cursor in every scope', async t => {
+  const {dir} = await fixture(t);
+  using tasks = await Tasks.open({file: ':memory:'});
+  const other = await tasks.directory(dir);
+  assert.deepEqual(tasks.all.snapshot(), {tasks: [], revision: 0});
+  const local = tasks.current.add('parser');
+  tasks.global.add('global');
+  const moved = tasks.current.move(local, other);
+  const head = tasks.revision();
+  for (const view of [tasks.current, tasks.global, other, tasks.all]) {
+    assert.deepEqual(view.snapshot(), {tasks: view.list(), revision: head});
+  }
+  assert.deepEqual(tasks.all.snapshot({search: 'parser'}), {
+    tasks: [moved],
+    revision: head,
+  });
+  tasks.prune({days: 0});
+  assert.deepEqual(other.snapshot(), {tasks: [moved], revision: head});
+  assert.deepEqual(tasks.current.snapshot(), {tasks: [], revision: head});
+});
+
+test('a concurrent commit during snapshot is delivered exactly once on resume', {timeout: 3000}, async t => {
+  const {file} = await fixture(t);
+  using reader = await openTasks({file});
+  reader.exec('PRAGMA journal_mode = WAL');
+  using writer = await openTasks({file});
+  const before = add(writer, null, 'before');
+  const prepare = reader.prepare.bind(reader);
+  // Commit after the revision read, just before the list query.
+  const hook = t.mock.method(reader, 'prepare', (sql: string) => {
+    if (sql.includes('SELECT tasks.*')) {
+      edit(writer, before, 'after');
+    }
+    return prepare(sql);
+  });
+  const result = snapshot(reader, null);
+  hook.mock.restore();
+  assert.deepEqual(result, {tasks: [before], revision: 1});
+  assert.equal(reader.isTransaction, false);
+  const options = {since: result.revision, signal: t.signal};
+  const events = changes(reader, null, options);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.task.description, 'after');
+  const stream = watch(reader, null, options);
+  assert.deepEqual((await stream.next()).value, events[0]);
+  await stream.return(undefined);
+});
+
+test('snapshot releases its savepoint on failure and respects outer transactions', async () => {
+  using db = await openTasks({file: ':memory:'});
+  assert.throws(() => snapshot(db, null, {search: '"'}), /unterminated/u);
+  assert.equal(db.isTransaction, false);
+  db.exec('BEGIN');
+  insert(db, null, 'temporary');
+  assert.equal(snapshot(db, null).revision, 1);
+  assert.equal(db.isTransaction, true);
+  db.exec('ROLLBACK');
+  assert.deepEqual(snapshot(db, null), {tasks: [], revision: 0});
+});

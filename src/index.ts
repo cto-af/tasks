@@ -252,7 +252,7 @@ function parseId(value: string): number {
 
 // SQLite owns the numeric representation. Normalize each fresh row before
 // freezing it so every public path exposes the same lowercase ID.
-function snapshot(row: {[key: string]: sqlite.SQLOutputValue}): Task {
+function taskFromRow(row: {[key: string]: sqlite.SQLOutputValue}): Task {
   row.id = (row.id as number).toString(36);
   return Object.freeze(row) as unknown as Task;
 }
@@ -285,7 +285,7 @@ export function list(
   const query = db.prepare(`
     SELECT tasks.* FROM ${from} ORDER BY tasks.created, tasks.rowid
   `);
-  return query.all(...params).map(snapshot);
+  return query.all(...params).map(taskFromRow);
 }
 
 /**
@@ -322,7 +322,7 @@ function getByNumber(
       task.version as string
     );
   }
-  return snapshot(task);
+  return taskFromRow(task);
 }
 
 /**
@@ -407,7 +407,7 @@ function resolveTarget(
     const expected = {cwd, id: ref.id, version: options.ifVersion};
     throw new VersionConflictError(expected, ref.version);
   }
-  return {id, task: snapshot(row)};
+  return {id, task: taskFromRow(row)};
 }
 
 function editInList(db: DB, source: Mutation, description: string): Task {
@@ -583,6 +583,42 @@ export function prune(db: DB, options: PruneOptions = {}): number {
   });
 }
 
+// Pin the database snapshot with the revision read. A savepoint also works
+// inside a caller's existing transaction without committing it.
+function withRevision<T>(db: DB, read: (head: number) => T): T {
+  db.exec('SAVEPOINT task_read');
+  try {
+    return read(revision(db));
+  } finally {
+    db.exec('RELEASE task_read');
+  }
+}
+
+/** A scoped task list and the database-wide cursor for resuming from it. */
+export interface TaskSnapshot {
+  readonly tasks: Task[];
+  readonly revision: number;
+}
+
+/**
+ * Read tasks and their corresponding revision atomically.
+ *
+ * @param db Open task database.
+ * @param cwd Directory or null for global tasks. Use undefined for all lists.
+ * @param options Optional full-text search filter.
+ * @returns Tasks in creation order and an exclusive replay cursor.
+ */
+export function snapshot(
+  db: DB,
+  cwd: string | null | undefined,
+  options: ListOptions = {}
+): TaskSnapshot {
+  return withRevision(db, head => ({
+    tasks: list(db, cwd, options),
+    revision: head,
+  }));
+}
+
 function readBatch(
   db: DB,
   cwd: string | null | undefined,
@@ -592,10 +628,7 @@ function readBatch(
   if (since !== undefined && (!Number.isSafeInteger(since) || since < 0)) {
     throw new RangeError('Invalid revision');
   }
-  // Read the cursor bounds and events from one snapshot, even inside write().
-  db.exec('SAVEPOINT read_batch');
-  try {
-    const head = revision(db);
+  return withRevision(db, head => {
     if (since !== undefined) {
       const minimum = db.prepare(
         'SELECT coalesce(min(revision) - 1, ?) AS minimum FROM task_changes'
@@ -631,12 +664,10 @@ function readBatch(
       changed,
       actor,
       action,
-      task: snapshot(task),
+      task: taskFromRow(task),
     })) as unknown as TaskChange[];
     return {head, events};
-  } finally {
-    db.exec('RELEASE read_batch');
-  }
+  });
 }
 
 /**
@@ -708,6 +739,9 @@ export async function *watch(
 export interface TaskQuery {
   count(): number;
   list(options?: ListOptions): Task[];
+
+  /** Read the list and a matching database-wide revision atomically. */
+  snapshot(options?: ListOptions): TaskSnapshot;
 
   /** Search descriptions using a SQLite FTS5 expression. */
   find(query: string): Task[];
@@ -813,6 +847,7 @@ export class Tasks implements Disposable {
     return {
       count: () => count(db, cwd),
       list: options => list(db, cwd, options),
+      snapshot: options => snapshot(db, cwd, options),
       find: query => find(db, cwd, query),
       changes: options => changes(db, cwd, options),
       watch: (options = {}): AsyncGenerator<TaskChange> => {

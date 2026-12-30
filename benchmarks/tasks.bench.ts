@@ -1,4 +1,4 @@
-import {add, changes, count, edit as editTask, get, list, move, openTasks, remove, revision, watch} from '@cto.af/tasks';
+import {add, changes, count, edit as editTask, get, list, move, openTasks, remove, revision, snapshot, watch} from '@cto.af/tasks';
 import {after, bench} from 'node:bench';
 import {batch, measure} from '@cto.af/bench';
 import {mkdtemp, rm} from 'node:fs/promises';
@@ -60,7 +60,7 @@ for (const size of [10, 1000]) {
   }
 
   // Stop after the initial snapshot, without waiting for a poll.
-  async function snapshot(): Promise<number> {
+  async function watchInitial(): Promise<number> {
     let seen = 0;
     using reader = await openTasks({file});
     for await (const {task} of watch(reader, dense, {initial: true})) {
@@ -77,7 +77,7 @@ for (const size of [10, 1000]) {
   }
 
   assert.equal(head, 3 * size);
-  assert.equal(await snapshot(), size);
+  assert.equal(await watchInitial(), size);
   assert.equal(get(db, dense, '0').author, 'benchmark');
   assert.equal(changes(db, dense, {since: head}).length, 0);
   assert.equal(changes(db, dense, {since: head - 3}).length, 1);
@@ -117,6 +117,8 @@ for (const size of [10, 1000]) {
   measure(`list directory / ${size}`, () => list(db, dense), iterations);
   measure(`list global / ${size}`, () => list(db, null), iterations);
   measure(`list all / ${3 * size}`, () => list(db, undefined), iterations);
+  measure(`snapshot directory / ${size}`, () => snapshot(db, dense), iterations);
+  measure(`snapshot all / ${head}`, () => snapshot(db, undefined), iterations);
   measure(`revision / ${head}`, () => revision(db), 2000);
   measure(`idle poll / ${size}`, () => changes(db, dense, {since: head}), 1000);
   measure(`resume one / ${size}`, () => changes(db, dense, {since: head - 3}), 1000);
@@ -126,7 +128,7 @@ for (const size of [10, 1000]) {
     const runs = size === 10 ? 20 : 5;
     b.start();
     for (let i = 0; i < runs; i++) {
-      await snapshot();
+      await watchInitial();
     }
     b.end(runs);
   });

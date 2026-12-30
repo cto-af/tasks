@@ -159,7 +159,8 @@ tasks.global.remove(moved);
   `await tasks.directory(path)` resolves an existing directory relative to
   that starting directory. `tasks.global` selects the global list.
 - `tasks.all` is a read-only view across lists. Every view supports
-  `count()`, `list()`, `find(query)`, `changes({since})` and `watch(options)`.
+  `count()`, `list()`, `find(query)`, `snapshot()`, `changes({since})` and
+  `watch(options)`.
   Use `tasks.revision()` and `tasks.prune()` for database-wide operations.
 - A single `TaskList` also supports `get(id)`, `add(text)`, `edit(ref, text)`,
   `move(ref, destination)` and `remove(ref)`. Move between lists on the
@@ -197,13 +198,18 @@ Use the same view to query a list, replay its history, and follow changes.
 `changes({since})` returns a finite array. `watch({since})` replays the
 same records and continues with live changes in revision order.
 
+Use `view.snapshot()` to load a list and its database-wide revision in
+one read transaction. The returned `TaskSnapshot` includes a valid cursor
+even for an empty list. Pass that revision to `changes` or `watch` to
+receive changes committed after the snapshot, including any that arrived
+while you were processing the initial tasks.
+
 ```ts
 using tasks = await Tasks.open({file: ':memory:'});
 const view = tasks.current;
-const since = tasks.revision();
+const {tasks: initial, revision: since} = view.snapshot();
+console.log(initial);
 view.add('Review parser');
-const matches = view.find('parser');
-const history = view.changes({since});
 
 for await (const event of view.watch({since})) {
   console.log(event.action, event.task.description);
@@ -211,7 +217,11 @@ for await (const event of view.watch({since})) {
 }
 ```
 
-The lower-level `watch(db, cwd, options)` now takes the same open connection
+The lower-level equivalent is `snapshot(db, cwd)`. Both forms accept the
+same optional `{search}` filter as `list`. The filter applies only to the
+snapshot. Replay and watch include every change in the selected scope.
+
+The lower-level `watch(db, cwd, options)` takes the same open connection
 and scope as `changes(db, cwd, options)`. Pass the file to `openTasks({file})`
 instead of passing it to `watch`. Keep the connection open while iterating.
 Ending a stream leaves the connection available for other operations.
@@ -389,7 +399,8 @@ project and uses `@cto.af/bench` with Node's experimental benchmark runner.
 Each database starts with two directories and one global list, with 10 or
 1,000 tasks per list. Each task has an author and one change record.
 
-- Reads cover ID lookup, full-text search, counting and listing by scope.
+- Reads cover ID lookup, full-text search, counting, listing and atomic
+  snapshots by scope.
 - Synchronization covers the latest revision, an idle poll, resuming with
   one matching change, and replaying directory or database history.
 - Watch startup reads an initial directory snapshot from a temporary
