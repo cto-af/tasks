@@ -309,6 +309,20 @@ test('find supports FTS5 expressions and tracks edits, moves and deletion', asyn
   await assert.rejects(run(['find', '"unfinished']), /unterminated string/u);
 });
 
+test('watch timeout ends cleanly and validates milliseconds', {timeout: 2000}, async t => {
+  await fixture(t);
+  const watch = createProgram().commands.find(cmd => cmd.name() === 'watch');
+  assert.equal(watch?.opts().poll, 500);
+  assert.equal(await run(['watch', '--timeout', '25']), '');
+  await assert.rejects(run(['watch', '--poll', '0']), /milliseconds/u);
+  await assert.rejects(run(['ls', '--poll', '10']), /unknown option/u);
+  for (const value of ['-1', '1.5', '10ms', '2147483648']) {
+    await assert.rejects(run(['watch', '--timeout', value]), /milliseconds/u);
+    await assert.rejects(run(['watch', '--poll', value]), /milliseconds/u);
+  }
+  await assert.rejects(run(['ls', '--timeout', '10']), /unknown option/u);
+});
+
 test('watch streams task changes only in the requested scope', {timeout: 5000}, async t => {
   const {dir, setEnv} = await fixture(t);
   setEnv('TZ', 'Asia/Kathmandu');
@@ -332,7 +346,7 @@ test('watch streams task changes only in the requested scope', {timeout: 5000}, 
       signal: controller.signal,
       onWatchReady: () => ready.resolve(undefined),
     });
-    const done = program.parseAsync(['watch', ...args], {from: 'user'});
+    const done = program.parseAsync(['watch', '--poll', '50', ...args], {from: 'user'});
     await Promise.race([ready.promise, done]);
     return {output: () => output, done};
   }
@@ -342,7 +356,7 @@ test('watch streams task changes only in the requested scope', {timeout: 5000}, 
   const global = await start(['-0gl']);
   const all = await start(['--all', '-0']);
   const other = await start(['-C', dir, '-j']);
-  await delay(550);
+  await delay(75);
   assert.equal(all.output(), '');
   await run(['edit', '0', 'changed']);
   await run(['rm', '1']);
@@ -401,7 +415,8 @@ test('watch propagates a blocked output stream failure', {timeout: 3000}, async 
     signal: t.signal,
     onWatchReady: () => ready.resolve(undefined),
   });
-  const done = program.parseAsync(['watch', '-l'], {from: 'user'});
+  const args = ['watch', '-l', '--poll', '10', '--timeout', '400'];
+  const done = program.parseAsync(args, {from: 'user'});
   await Promise.race([ready.promise, done]);
   await run(['add', 'example']);
   await assert.rejects(done, /output failed/u);

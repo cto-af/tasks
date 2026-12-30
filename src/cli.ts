@@ -8,6 +8,7 @@ import {
   hasColors,
   label,
   localTime,
+  milliseconds,
   parseId,
   scope,
   snapshot,
@@ -166,11 +167,17 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(longOption)
     .addOption(jsonOption)
     .option('-0, --null', 'terminate records with a NUL byte')
-    .action(async (opts: View) => {
+    .option('--poll <ms>', 'check for changes every N milliseconds', value => milliseconds(value, 1), 500)
+    .option('--timeout <ms>', 'stop watching after this many milliseconds', value => milliseconds(value, 0))
+    .action(async (opts: View & {poll: number; timeout?: number}) => {
       const cwd = opts.all ? undefined : await scope(opts);
       using db = await openTasks();
       const version = db.prepare('PRAGMA data_version');
-      const {signal} = options;
+      let {signal} = options;
+      if (opts.timeout !== undefined) {
+        const timeout = AbortSignal.timeout(opts.timeout);
+        signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      }
       async function emit(action: Action, task: Task): Promise<void> {
         if (!stdout.write(watchRecord(action, task, opts))) {
           await once(stdout, 'drain', {signal});
@@ -182,7 +189,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       options.onWatchReady?.();
       try {
         while (!signal?.aborted && !stdout.destroyed) {
-          await delay(500, undefined, {signal});
+          await delay(opts.poll, undefined, {signal});
           const current = version.get()?.data_version;
           if (current === previous) {
             continue;

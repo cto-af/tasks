@@ -64,7 +64,12 @@ t watch --all -0 | while read -z task
 end
 ```
 
-Watch compares snapshots every 500 ms. Intermediate changes between polls
+Use `t watch --timeout 10000` to watch for ten seconds and exit successfully.
+Changes do not reset the timer. Without a timeout, watch runs until interrupted.
+
+Watch checks for changes every 500 ms by default. Use `t watch --poll 100`
+to check every 100 ms. The interval must be a positive integer in milliseconds.
+Intermediate changes between polls
 can be missed. A move produces `rm` in the source list and `ad` in the
 destination list.
 

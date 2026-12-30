@@ -1,4 +1,5 @@
 import {realpath, stat} from 'node:fs/promises';
+import {InvalidArgumentError} from 'commander';
 import type {Task} from './index.js';
 import type {Writable} from 'node:stream';
 import {homedir} from 'node:os';
@@ -123,4 +124,20 @@ export function snapshot(tasks: Task[]): Map<string, Task> {
     result.set(JSON.stringify([cwd, id, created]), task);
   }
   return result;
+}
+
+/**
+ * Parse a duration within Node's timer range.
+ *
+ * @param value Command-line argument in milliseconds.
+ * @param min Smallest allowed duration.
+ * @returns Duration in milliseconds.
+ * @throws If the argument is invalid or out of range.
+ */
+export function milliseconds(value: string, min: number): number {
+  const ms = Number(value);
+  if (!/^\d+$/u.test(value) || ms < min || ms > 2147483647) {
+    throw new InvalidArgumentError(`Expected ${min} to 2147483647 milliseconds.`);
+  }
+  return ms;
 }

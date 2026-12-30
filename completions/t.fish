@@ -1,6 +1,6 @@
 function __cto_tasks_complete
     set -l tokens (commandline -opc)
-    argparse g/global C/directory= q/quiet j/json a/all l/long 0/null ids h/help -- $tokens[2..-1]
+    argparse g/global C/directory= q/quiet j/json a/all l/long 0/null timeout= poll= ids h/help -- $tokens[2..-1]
     or return
 
     if not set -q argv[1]
@@ -49,3 +49,5 @@ complete -c t -n '__cto_tasks_command list ls find watch' -s l -l long -d 'Show 
 complete -c t -s h -l help -d 'Show help'
 complete -c t -n '__cto_tasks_command list ls' -l ids -d 'Print IDs only'
 complete -c t -n '__cto_tasks_command watch' -s 0 -l null -d 'Terminate records with NUL'
+complete -c t -n '__cto_tasks_command watch' -l timeout -x -d 'Stop watching after this many milliseconds'
+complete -c t -n '__cto_tasks_command watch' -l poll -x -d 'Polling interval in milliseconds (default 500)'
