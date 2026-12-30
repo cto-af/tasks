@@ -42,6 +42,9 @@ priority or age information. There is no archive.
 
 ## Scope and output
 
+Terminal output highlights IDs and scopes and dims timestamps. Set
+`NO_COLOR=1` to disable styling. Pipes, JSON and `--ids` stay plain.
+
 - `-g, --global` selects the global list from any directory.
 - `-C, --directory <path>` selects a different working directory.
 - `-a, --all` includes every list for list, find and count. Choose only one

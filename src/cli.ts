@@ -7,6 +7,7 @@ import {once} from 'node:events';
 import path from 'node:path';
 import {text as readText} from 'node:stream/consumers';
 import {spawn} from 'node:child_process';
+import {styleText} from 'node:util';
 
 const program = new Command().name('t')
   .description('Manage directory and global task lists')
@@ -83,10 +84,14 @@ async function edit(text: string): Promise<string> {
   }
 }
 
+function style(format: Parameters<typeof styleText>[0], text: string): string {
+  return process.stdout.isTTY ? styleText(format, text) : text;
+}
+
 function confirm({quiet, json}: View, id: number): void {
   if (!quiet) {
     const value = id.toString(36);
-    console.log(json ? JSON.stringify(value) : value);
+    console.log(json ? JSON.stringify(value) : style('cyan', value));
   }
 }
 
@@ -122,13 +127,13 @@ function display(tasks: Task[], opts: View, single = false): void {
     return;
   }
   for (const {id, cwd, created, description} of rows) {
-    const fields = [id];
+    const fields = [opts.ids ? id : style('cyan', id)];
     if (!opts.ids) {
       if (opts.all) {
-        fields.push(label(cwd));
+        fields.push(style(cwd === null ? 'magenta' : 'green', label(cwd)));
       }
       if (opts.long) {
-        fields.push(created, description);
+        fields.push(style('dim', created), description);
       } else {
         fields.push(description.replace(/[\r\n].*$/su, ' …'));
       }
@@ -143,7 +148,7 @@ async function query(opts: View, search = '', count = false): Promise<void> {
   const tasks = list(db, opts.all ? undefined : await scope(opts))
     .filter(task => task.description.toLowerCase().includes(needle));
   if (count) {
-    console.log(tasks.length);
+    console.log(String(tasks.length));
   } else {
     display(tasks, opts);
   }
