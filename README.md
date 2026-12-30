@@ -412,7 +412,20 @@ Each database starts with two directories and one global list, with 10 or
   separately. The suite clears new history outside each timed batch.
 
 Only watch startup uses a file. Other cases run in memory. All rates
-exclude CLI startup and output formatting.
+exclude CLI startup and terminal I/O.
+
+### Timestamp representation
+
+The paired timestamp benchmarks read fresh SQLite rows and freeze each
+task. The `string` cases keep the stored UTC text. The `Instant` cases
+parse it on every read. The `local ISO` cases also format every timestamp
+as the CLI does, and `API JSON` measures reading and serializing the raw
+API results with `JSON.stringify`.
+
+The API keeps UTC strings for `created` and `changed`. Parsing on demand
+avoids work for callers that ignore timestamps and preserves trailing
+fractional zeros in JSON. Use `Temporal.Instant.from(task.created)` when
+you need an instant.
 
 Successful full local runs compare against and update
 `benchmarks/results.json`. Compare runs on the same machine and Node version.

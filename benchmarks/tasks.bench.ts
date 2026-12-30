@@ -108,6 +108,47 @@ for (const size of [10, 1000]) {
   assert.equal(list(db, undefined, {search}).length, 3);
 
   const iterations = 20000 / size;
+
+  // Mirror list() so both representations use fresh SQLite rows without
+  // copying already-frozen tasks. Include parsing in every Instant read.
+  interface TimedRow {
+    id: number | string;
+    created: string | Temporal.Instant;
+  }
+
+  function readTimes(eager: boolean): Readonly<TimedRow>[] {
+    const rows = db.prepare(`
+      SELECT tasks.* FROM tasks WHERE tasks.cwd IS ?
+      ORDER BY tasks.created, tasks.rowid
+    `).all(dense);
+    return rows.map(raw => {
+      const row = raw as unknown as TimedRow;
+      row.id = row.id.toString(36);
+      if (eager) {
+        row.created = Temporal.Instant.from(row.created);
+      }
+      return Object.freeze(row);
+    });
+  }
+
+  const zone = Temporal.Now.timeZoneId();
+  function displayTimes(eager: boolean): string[] {
+    return readTimes(eager).map(({created}) => {
+      const time = typeof created === 'string' ? Temporal.Instant.from(created) : created;
+      return time.toZonedDateTimeISO(zone)
+        .toString({timeZoneName: 'never', fractionalSecondDigits: 0});
+    });
+  }
+
+  assert.deepEqual(readTimes(false), list(db, dense));
+  assert.deepEqual(displayTimes(false), displayTimes(true));
+  for (const eager of [false, true]) {
+    const label = eager ? 'Instant' : 'string';
+    measure(`read ${label} / ${size}`, () => readTimes(eager), iterations);
+    measure(`local ISO ${label} / ${size}`, () => displayTimes(eager), 3000 / size);
+    measure(`API JSON ${label} / ${size}`, () => JSON.stringify(readTimes(eager)), iterations);
+  }
+
   measure(`get by ID / ${size}`, () => get(db, dense, lastId), 2000);
   measure(`find directory / ${size}`, () => list(db, dense, {search}), 500);
   measure(`find all / ${3 * size}`, () => list(db, undefined, {search}), 500);
