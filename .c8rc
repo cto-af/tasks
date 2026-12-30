@@ -1,0 +1,11 @@
+{
+  "include": ["lib/**/*.js"],
+  "reporter": [
+    "text",
+    "lcov"
+  ],
+  "exclude": [
+    "**/test/**",
+    "**/node_modules/**"
+  ]
+}
