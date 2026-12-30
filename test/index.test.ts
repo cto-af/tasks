@@ -1,4 +1,4 @@
-import {ExpiredRevisionError, TaskError, TaskNotFoundError, Tasks, UnsupportedSchemaError, VersionConflictError, databasePath} from '@cto.af/tasks';
+import {ExpiredRevisionError, TaskError, TaskList, TaskNotFoundError, Tasks, UnsupportedSchemaError, VersionConflictError, databasePath} from '@cto.af/tasks';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
 import {fixture} from './fixture.ts';
@@ -11,6 +11,7 @@ test('only scoped views expose task operations', async () => {
   assert.deepEqual(Object.keys(api).sort(), [
     'ExpiredRevisionError',
     'TaskError',
+    'TaskList',
     'TaskNotFoundError',
     'Tasks',
     'UnsupportedSchemaError',
@@ -177,6 +178,29 @@ test('Tasks shares one connection across scoped and read-only views', async t =>
   const {dir} = await fixture(t);
   using tasks = await Tasks.open({file: ':memory:', author: 'alice'});
   const other = await tasks.directory(dir);
+  for (const view of [tasks.current, tasks.global, other]) {
+    assert.ok(view instanceof TaskList);
+    assert.ok(Object.isFrozen(view));
+  }
+  assert.equal(tasks.all instanceof TaskList, false);
+  for (const name of [
+    'count',
+    'list',
+    'snapshot',
+    'find',
+    'changes',
+    'watch',
+    'get',
+    'add',
+    'addMany',
+    'edit',
+    'remove',
+    'removeMany',
+    'move',
+  ] as const) {
+    assert.equal(typeof TaskList.prototype[name], 'function');
+    assert.equal(tasks.current[name], TaskList.prototype[name]);
+  }
   const local = tasks.current.add('local');
   const global = tasks.global.add('global');
   assert.equal(local.cwd, process.cwd());
@@ -192,6 +216,9 @@ test('Tasks shares one connection across scoped and read-only views', async t =>
   assert.throws(() => other.edit(local, 'wrong scope'), /different list/u);
   using separate = await Tasks.open({file: ':memory:'});
   assert.throws(() => tasks.current.move(local, separate.global), /different Tasks/u);
+  const copy: unknown = {...other};
+  // @ts-expect-error A copied view does not belong to this connection.
+  assert.throws(() => tasks.current.move(local, copy), /different Tasks/u);
   const moved = tasks.current.move(local, other);
   assert.equal(moved.author, 'alice');
   assert.equal(tasks.current.count(), 0);

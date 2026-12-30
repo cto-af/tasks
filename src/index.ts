@@ -107,30 +107,192 @@ export interface TaskQuery {
   watch(options?: WatchOptions): AsyncGenerator<TaskChange>;
 }
 
+function watchScope(
+  db: storage.DB,
+  cwd: string | null | undefined,
+  closed: AbortSignal,
+  options: WatchOptions = {}
+): AsyncGenerator<TaskChange> {
+  storage.checkOptions(options);
+  const signal = options.signal ?
+    AbortSignal.any([closed, options.signal]) :
+    closed;
+  return storage.watch(db, cwd, {...options, signal});
+}
+
+// Keep list construction private to this module.
+let createList: (
+  db: storage.DB,
+  cwd: string | null,
+  closed: AbortSignal
+) => TaskList;
+
 /** One directory or the global list, bound to a Tasks connection. */
-export interface TaskList extends TaskQuery {
-  readonly cwd: string | null;
+export class TaskList implements TaskQuery {
+  readonly #db: storage.DB;
+  readonly #cwd: string | null;
+  readonly #closed: AbortSignal;
 
-  /** Read a task by base36 ID, optionally checking its version. */
-  get(id: string, options?: VersionOptions): Task;
+  static {
+    createList = (db, cwd, closed): TaskList => new TaskList(db, cwd, closed);
+  }
 
-  /** Create a task using the lowest available ID. */
-  add(description: string): Task;
+  private constructor(db: storage.DB, cwd: string | null, closed: AbortSignal) {
+    this.#db = db;
+    this.#cwd = cwd;
+    this.#closed = closed;
+    Object.freeze(this);
+  }
 
-  /** Create tasks atomically and return them in input order. */
-  addMany(descriptions: readonly string[]): Task[];
+  /** The directory for this list, or null for global tasks. */
+  public get cwd(): string | null {
+    return this.#cwd;
+  }
 
-  /** Replace the description, checking any supplied snapshot or version. */
-  edit(ref: TaskRef, description: string, options?: VersionOptions): Task;
+  /**
+   * Count tasks in this list.
+   *
+   * @returns The number of tasks.
+   */
+  public count(): number {
+    return storage.count(this.#db, this.#cwd);
+  }
 
-  /** Delete a task and return its last snapshot. */
-  remove(ref: TaskRef, options?: VersionOptions): Task;
+  /**
+   * List tasks oldest first.
+   *
+   * @param options Optional full-text filter.
+   * @returns Matching tasks.
+   */
+  public list(options?: ListOptions): Task[] {
+    return storage.list(this.#db, this.#cwd, options);
+  }
 
-  /** Delete tasks atomically and return snapshots in input order. */
-  removeMany(refs: readonly TaskRef[]): Task[];
+  /**
+   * Read the list and its database-wide revision atomically.
+   *
+   * @param options Optional full-text filter.
+   * @returns Matching tasks and a cursor for subsequent changes.
+   */
+  public snapshot(options?: ListOptions): TaskSnapshot {
+    return storage.snapshot(this.#db, this.#cwd, options);
+  }
 
-  /** Move to another list owned by the same Tasks instance. */
-  move(ref: TaskRef, target: TaskList, options?: VersionOptions): Task;
+  /**
+   * Search task descriptions.
+   *
+   * @param query SQLite FTS5 expression.
+   * @returns Matching tasks in creation order.
+   */
+  public find(query: string): Task[] {
+    return storage.find(this.#db, this.#cwd, query);
+  }
+
+  /**
+   * Read retained history.
+   *
+   * @param options Optional exclusive revision cursor.
+   * @returns Changes in revision order.
+   */
+  public changes(options?: ChangesOptions): TaskChange[] {
+    return storage.changes(this.#db, this.#cwd, options);
+  }
+
+  /**
+   * Follow changes until stopped or the connection closes.
+   *
+   * @param options Replay, polling and cancellation settings.
+   * @returns A stream of changes for this list.
+   */
+  public watch(options?: WatchOptions): AsyncGenerator<TaskChange> {
+    return watchScope(this.#db, this.#cwd, this.#closed, options);
+  }
+
+  /**
+   * Read one task.
+   *
+   * @param id Base36 task ID.
+   * @param options Optional version guard.
+   * @returns The current task snapshot.
+   */
+  public get(id: string, options?: VersionOptions): Task {
+    return storage.get(this.#db, this.#cwd, id, options);
+  }
+
+  /**
+   * Create a task using the lowest available ID.
+   *
+   * @param description Task text.
+   * @returns The new task.
+   */
+  public add(description: string): Task {
+    return storage.add(this.#db, this.#cwd, description);
+  }
+
+  /**
+   * Create tasks atomically.
+   *
+   * @param descriptions Task texts.
+   * @returns New tasks in input order.
+   */
+  public addMany(descriptions: readonly string[]): Task[] {
+    return storage.addMany(this.#db, this.#cwd, descriptions);
+  }
+
+  /**
+   * Replace a task description.
+   *
+   * @param ref Task ID or reviewed snapshot.
+   * @param description Replacement text.
+   * @param options Optional version guard.
+   * @returns The updated task.
+   */
+  public edit(
+    ref: TaskRef,
+    description: string,
+    options?: VersionOptions
+  ): Task {
+    const source = {cwd: this.#cwd, ref, options};
+    return storage.edit(this.#db, source, description);
+  }
+
+  /**
+   * Delete one task.
+   *
+   * @param ref Task ID or reviewed snapshot.
+   * @param options Optional version guard.
+   * @returns The task immediately before deletion.
+   */
+  public remove(ref: TaskRef, options?: VersionOptions): Task {
+    return storage.remove(this.#db, this.#cwd, ref, options);
+  }
+
+  /**
+   * Delete tasks atomically.
+   *
+   * @param refs Task IDs or reviewed snapshots.
+   * @returns Deleted tasks in input order.
+   */
+  public removeMany(refs: readonly TaskRef[]): Task[] {
+    return storage.removeMany(this.#db, this.#cwd, refs);
+  }
+
+  /**
+   * Move a task between lists on the same connection.
+   *
+   * @param ref Task ID or reviewed snapshot.
+   * @param target Destination list.
+   * @param options Optional version guard.
+   * @returns The task at its destination.
+   * @throws If the destination belongs to another Tasks instance.
+   */
+  public move(ref: TaskRef, target: TaskList, options?: VersionOptions): Task {
+    if (!(#db in target) || target.#db !== this.#db) {
+      throw new Error('Destination belongs to a different Tasks instance');
+    }
+    const source = {cwd: this.#cwd, ref, options};
+    return storage.move(this.#db, source, target.#cwd);
+  }
 }
 
 /** Own a single connection shared by all scoped views and watchers. */
@@ -142,14 +304,21 @@ export class Tasks implements Disposable {
   readonly #db: storage.DB;
   readonly #cwd: string;
   readonly #closed = new AbortController();
-  readonly #lists = new WeakSet<TaskList>();
 
   private constructor(db: storage.DB, cwd: string) {
     this.#db = db;
     this.#cwd = cwd;
     this.current = this.#list(cwd);
     this.global = this.#list(null);
-    this.all = Object.freeze(this.#query(undefined));
+    const closed = this.#closed.signal;
+    this.all = Object.freeze<TaskQuery>({
+      count: () => storage.count(db, undefined),
+      list: options => storage.list(db, undefined, options),
+      snapshot: options => storage.snapshot(db, undefined, options),
+      find: query => storage.find(db, undefined, query),
+      changes: options => storage.changes(db, undefined, options),
+      watch: options => watchScope(db, undefined, closed, options),
+    });
   }
 
   /**
@@ -210,44 +379,7 @@ export class Tasks implements Disposable {
     this.close();
   }
 
-  #query(cwd: string | null | undefined): TaskQuery {
-    const db = this.#db;
-    return {
-      count: () => storage.count(db, cwd),
-      list: options => storage.list(db, cwd, options),
-      snapshot: options => storage.snapshot(db, cwd, options),
-      find: query => storage.find(db, cwd, query),
-      changes: options => storage.changes(db, cwd, options),
-      watch: (options = {}): AsyncGenerator<TaskChange> => {
-        storage.checkOptions(options);
-        const closed = this.#closed.signal;
-        const signal = options.signal ?
-          AbortSignal.any([closed, options.signal]) :
-          closed;
-        return storage.watch(db, cwd, {...options, signal});
-      },
-    };
-  }
-
   #list(cwd: string | null): TaskList {
-    const db = this.#db;
-    const view: TaskList = {
-      ...this.#query(cwd),
-      cwd,
-      get: (id, options) => storage.get(db, cwd, id, options),
-      add: text => storage.add(db, cwd, text),
-      addMany: texts => storage.addMany(db, cwd, texts),
-      edit: (ref, text, options) => storage.edit(db, {cwd, ref, options}, text),
-      remove: (ref, options) => storage.remove(db, cwd, ref, options),
-      removeMany: refs => storage.removeMany(db, cwd, refs),
-      move: (ref, target, options) => {
-        if (!this.#lists.has(target)) {
-          throw new Error('Destination belongs to a different Tasks instance');
-        }
-        return storage.move(db, {cwd, ref, options}, target.cwd);
-      },
-    };
-    this.#lists.add(view);
-    return Object.freeze(view);
+    return createList(this.#db, cwd, this.#closed.signal);
   }
 }

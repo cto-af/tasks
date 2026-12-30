@@ -134,7 +134,8 @@ continue to refer to the current task in the selected list.
 
 ## TypeScript API
 
-Open one `Tasks` instance and choose a list. Each mutation runs in its own
+Open one `Tasks` instance and choose a `TaskList` through `tasks.current`,
+`tasks.global` or `await tasks.directory(path)`. Each mutation runs in its own
 transaction and returns the affected task. Task IDs are base36 strings,
 just like CLI IDs. Inputs accept either case and results use lowercase.
 For example, `project.get('10')` looks up the task after `'z'` in ID order.
