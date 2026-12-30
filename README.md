@@ -212,6 +212,11 @@ Use `t <command> --help` to see its options.
 Text output right-aligns IDs in a field at least two characters wide.
 JSON and `--ids` return unpadded IDs.
 
+On a terminal, `t ls` wraps single-line descriptions to the available width.
+Continuation lines align with the start of the description, including with
+`-l` and `--all`. Piped output and multiline descriptions keep their usual
+formatting.
+
 Terminal output highlights IDs and scopes and dims timestamps. Set
 `NO_COLOR=1` to disable styling. Pipes, JSON and `--ids` stay plain.
 

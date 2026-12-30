@@ -53,6 +53,8 @@
     "node": ">=26"
   },
   "dependencies": {
+    "@cto.af/linewrap": "^5.0.2",
+    "@cto.af/string-width": "^6.0.2",
     "commander": "^15.1.0",
     "env-paths": "^4.0.0"
   },

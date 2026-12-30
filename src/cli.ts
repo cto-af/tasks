@@ -7,6 +7,7 @@ import {
   directory,
   hasColors,
   label,
+  listWrapper,
   localTime,
   milliseconds,
   parseBatch,
@@ -103,7 +104,12 @@ export function createProgram(options: ProgramOptions = {}): Command {
     batch?: boolean;
   }
 
-  function display(tasks: Task[], opts: View, single = false): void {
+  function display(
+    tasks: Task[],
+    opts: View,
+    single = false,
+    wrap?: (prefix: string, description: string) => string
+  ): void {
     let zone: string | undefined;
     if (opts.json) {
       const jsonZone = Temporal.Now.timeZoneId();
@@ -127,18 +133,28 @@ export function createProgram(options: ProgramOptions = {}): Command {
       }
       if (opts.long) {
         zone ??= Temporal.Now.timeZoneId();
-        fields.push(style('dim', localTime(created, zone)), author ?? '-', description);
-      } else {
-        fields.push(description.replace(/[\r\n].*$/su, ' …'));
+        fields.push(style('dim', localTime(created, zone)), author ?? '-');
       }
-      printLine(fields.join('  '));
+      const prefix = `${fields.join('  ')}  `;
+      const multiline = /[\r\n]/u.test(description);
+      let text = description;
+      if (multiline && !opts.long) {
+        text = description.replace(/[\r\n].*$/su, ' …');
+      } else if (!multiline && wrap) {
+        text = wrap(prefix, description);
+      }
+      printLine(prefix + text);
     }
   }
 
   async function query(opts: View, search?: string): Promise<void> {
     using db = await openTasks();
     const cwd = opts.all ? undefined : await scope(opts);
-    display(list(db, cwd, search), opts);
+    const wrap = search === undefined && !opts.json && !opts.ids &&
+      stdout.isTTY && stdout.columns ?
+      await listWrapper(stdout.columns) :
+      undefined;
+    display(list(db, cwd, search), opts, false, wrap);
   }
 
   function changeRecord(change: TaskChange, opts: View): string {

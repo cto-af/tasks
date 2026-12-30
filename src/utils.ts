@@ -163,3 +163,36 @@ export function parseBatch(text: string): string[] {
     return clean(description);
   });
 }
+
+/**
+ * Load Unicode wrapping only for terminal lists and reuse common indents.
+ *
+ * @param width Terminal width in display cells.
+ * @returns A formatter for a task following an already printed prefix.
+ */
+export async function listWrapper(width: number): Promise<
+  (prefix: string, description: string) => string
+> {
+  const {LineWrap} = await import('@cto.af/linewrap');
+  const {StringWidth} = await import('@cto.af/string-width');
+  const cells = new StringWidth();
+  const wrappers = new Map<number, InstanceType<typeof LineWrap>>();
+  return (prefix, description) => {
+    const indent = cells.width(prefix);
+    if (width - indent < 2 || cells.width(description) <= width - indent) {
+      return description;
+    }
+    let wrapper = wrappers.get(indent);
+    if (!wrapper) {
+      wrapper = new LineWrap({
+        width,
+        indent,
+        indentFirst: false,
+        overflow: LineWrap.OVERFLOW_ANYWHERE,
+        hyphen: '',
+      });
+      wrappers.set(indent, wrapper);
+    }
+    return wrapper.wrap(description);
+  };
+}

@@ -7,6 +7,7 @@ import {fixture} from './fixture.ts';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
+import {stripVTControlCharacters} from 'node:util';
 import {test} from 'node:test';
 
 const url = pathToFileURL(path.resolve('lib/cli.js'));
@@ -691,4 +692,50 @@ test('prune previews all scopes and rejects expired cursors', {timeout: 3000}, a
   }
   assert.equal(await run(['watch', '-g', '--initial', '--timeout', '100']), ' 0  ad  old');
   assert.equal(await run(['count', '-a']), '2');
+});
+
+test('terminal lists wrap single-line text under the description', async t => {
+  await fixture(t);
+  await run(['add', 'one two three four five']);
+  await run(['add', 'abcdefghijklm']);
+  await run(['add', 'one two three four\nsecond']);
+  let columns = 14;
+  async function render(...args: string[]): Promise<string> {
+    const stdout = Object.assign(new PassThrough(), {isTTY: true, columns});
+    let output = '';
+    stdout.on('data', chunk => {
+      output += chunk;
+    });
+    await createProgram({stdout}).parseAsync(args, {from: 'user'});
+    return stripVTControlCharacters(output);
+  }
+  const expected = ' 0  one two\n    three four\n    five\n 1  abcdefghij\n    klm\n 2  one two three four …\n';
+  assert.equal(await render('ls'), expected);
+  assert.equal(await render(), expected);
+  assert.equal(await render('list'), expected);
+  assert.equal(await render('find', 'five'), ' 0  one two three four five\n');
+  columns = 4;
+  assert.equal(await render('ls'), `${await run(['ls'])}\n`);
+  columns = 80;
+  assert.equal(await render('ls'), `${await run(['ls'])}\n`);
+});
+
+test('long list indentation uses display cells for colors, scope and author', async t => {
+  const {setEnv} = await fixture(t);
+  setEnv('NO_COLOR');
+  setEnv('NODE_DISABLE_COLORS');
+  setEnv('FORCE_COLOR', '1');
+  setEnv('TZ', 'Asia/Kathmandu');
+  await run(['add', '-g', '--author', '漢', 'one two three four']);
+  const prefix = (await run(['ls', '-al'])).split('one two')[0] ?? '';
+  const indent = prefix.length + 1;
+  const stdout = Object.assign(new PassThrough(), {
+    isTTY: true,
+    columns: indent + 10,
+  });
+  await createProgram({stdout}).parseAsync(['ls', '-al'], {from: 'user'});
+  const output = stdout.read().toString();
+  assert.ok(output.includes('\x1B['));
+  const suffix = `漢  one two\n${' '.repeat(indent)}three four\n`;
+  assert.ok(output.endsWith(suffix), output);
 });

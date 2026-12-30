@@ -194,6 +194,12 @@ importers:
 
   .:
     dependencies:
+      '@cto.af/linewrap':
+        specifier: ^5.0.2
+        version: 5.0.2
+      '@cto.af/string-width':
+        specifier: ^6.0.2
+        version: 6.0.2
       commander:
         specifier: ^15.1.0
         version: 15.1.0
@@ -261,8 +267,24 @@ packages:
     resolution: {integrity: sha512-HUoLW9SjSDHSphfuuthXXulyW3Lc5LPA/Pv1o/2llIF+xDtUiE+bGb6OI/v+3cKPX6GL2oCJBgBLDWbsc8CrtQ==}
     engines: {node: '>=22'}
 
+  '@cto.af/linebreak@5.0.0':
+    resolution: {integrity: sha512-mU7yXJLN2WzjMIAzodXj7vDU31+T1+vOwd/pSkItbWKBn93ftZZayYYqMrUHpo+n5D1spkCx5VyU5+kxX+Shlw==}
+    engines: {node: '>=22'}
+
+  '@cto.af/linewrap@5.0.2':
+    resolution: {integrity: sha512-5PeuEWqwKRAbcOC8RQPByrhbf4dWUwyJnIMIe/YwPZU4QE0uNFn7diDNcCRLotHhL1mE1Sh4o+dd8qmEoQLElA==}
+    engines: {node: '>=22'}
+
   '@cto.af/ncurc@0.0.4':
     resolution: {integrity: sha512-UFp+rvNwoJOcEXyUzxG4caCqEGDoiqCjUqSwMsf/q5t3FT30eY+9w3Nafbqi/8mxNPmSZUIPaSNqsFRYT2zG1w==}
+    engines: {node: '>=22'}
+
+  '@cto.af/string-width@6.0.2':
+    resolution: {integrity: sha512-T2py8AVKu0nnFGsADJQerhByzEpWjMhgiDdKt1Xj9UAPJRIUis9BU9849tFp4CFr9wE+HVZCp+p46Vz5fhZ+ow==}
+    engines: {node: '>= 22'}
+
+  '@cto.af/unicode-trie-runtime@3.2.11':
+    resolution: {integrity: sha512-0L7Mcw8xX4IRVjGFal+Qn/tH0aXlXGXTFsvVyAM+XelZbSkcPImPQjz8Cazup+hlrx/3RPhnHbxnMSm90tp8wg==}
     engines: {node: '>=22'}
 
   '@dual-bundle/import-meta-resolve@4.2.1':
@@ -751,6 +773,9 @@ packages:
   emoji-regex@10.6.0:
     resolution: {integrity: sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A==}
 
+  emoji-regex@11.0.0:
+    resolution: {integrity: sha512-2qQtc7syPcJmvF7BfKxBvwgvhzDth6u3q23+Jr4JOQUcmMGgmj7B4/ePZ2DmOhrrb77S8kMNHq2kilVASysfqA==}
+
   enhanced-resolve@5.27.3:
     resolution: {integrity: sha512-2NjfiEb9rnQdwYRribMsOKy+XV7pCs4tMw3Irqmdfw6re4dHxGdTkrbdXH54kdkOy2SOPN191ORPDpWN4K9zQQ==}
     engines: {node: '>=10.13.0'}
@@ -879,6 +904,9 @@ packages:
     peerDependenciesMeta:
       picomatch:
         optional: true
+
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   file-entry-cache@11.1.7:
     resolution: {integrity: sha512-aSZGs82wJcgA4Glc/SYnd93U8Odp/p2NhksStVjstLTS4aqKShQ2MKP13iE+yVibPCAhr/kePUSceis7dcSs3A==}
@@ -1499,7 +1527,26 @@ snapshots:
       - ts-declaration-location
       - typescript
 
+  '@cto.af/linebreak@5.0.0':
+    dependencies:
+      '@cto.af/unicode-trie-runtime': 3.2.11
+
+  '@cto.af/linewrap@5.0.2':
+    dependencies:
+      '@cto.af/linebreak': 5.0.0
+      '@cto.af/string-width': 6.0.2
+
   '@cto.af/ncurc@0.0.4': {}
+
+  '@cto.af/string-width@6.0.2':
+    dependencies:
+      '@cto.af/unicode-trie-runtime': 3.2.11
+      ansi-regex: 6.6.0
+      emoji-regex: 11.0.0
+
+  '@cto.af/unicode-trie-runtime@3.2.11':
+    dependencies:
+      fflate: 0.8.4
 
   '@dual-bundle/import-meta-resolve@4.2.1': {}
 
@@ -1954,6 +2001,8 @@ snapshots:
 
   emoji-regex@10.6.0: {}
 
+  emoji-regex@11.0.0: {}
+
   enhanced-resolve@5.27.3:
     dependencies:
       graceful-fs: 4.2.12
@@ -2102,6 +2151,8 @@ snapshots:
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
       picomatch: 4.0.7
+
+  fflate@0.8.4: {}
 
   file-entry-cache@11.1.7:
     dependencies:
