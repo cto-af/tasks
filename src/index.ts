@@ -16,6 +16,9 @@ export interface Task {
   description: string;
 }
 
+// SQLite initializes user_version to zero, including for our original schema.
+const SCHEMA_VERSION = 0;
+
 const {data: ctoafData} = envPaths('@cto.af');
 
 /**
@@ -33,12 +36,18 @@ export function databasePath(): string {
  *
  * @param file Database path.
  * @returns An open SQLite connection.
+ * @throws If the schema version is unsupported.
  */
 export async function openTasks(
   file = databasePath()
 ): Promise<sqlite.DatabaseSync> {
   await mkdir(path.dirname(file), {recursive: true});
   const db = new Database(file, {timeout: 5000});
+  const version = db.prepare('PRAGMA user_version').get()?.user_version;
+  if (version !== SCHEMA_VERSION) {
+    db.close();
+    throw new Error(`Unsupported task database schema version: ${version}`);
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS tasks (
       id INTEGER NOT NULL CHECK(id >= 0),
@@ -48,6 +57,24 @@ export async function openTasks(
       UNIQUE(cwd, id)
     ) STRICT;
     CREATE UNIQUE INDEX IF NOT EXISTS global_id ON tasks(id) WHERE cwd IS NULL;
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS task_search USING fts5(
+      description, content='tasks', content_rowid='rowid'
+    );
+    CREATE TRIGGER IF NOT EXISTS tasks_insert AFTER INSERT ON tasks BEGIN
+      INSERT INTO task_search(rowid, description)
+        VALUES (new.rowid, new.description);
+    END;
+    CREATE TRIGGER IF NOT EXISTS tasks_delete AFTER DELETE ON tasks BEGIN
+      INSERT INTO task_search(task_search, rowid, description)
+        VALUES ('delete', old.rowid, old.description);
+    END;
+    CREATE TRIGGER IF NOT EXISTS tasks_update AFTER UPDATE OF description ON tasks BEGIN
+      INSERT INTO task_search(task_search, rowid, description)
+        VALUES ('delete', old.rowid, old.description);
+      INSERT INTO task_search(rowid, description)
+        VALUES (new.rowid, new.description);
+    END;
   `);
   return db;
 }
@@ -79,14 +106,28 @@ export function write<T>(db: DB, action: () => T): T {
  *
  * @param db Open task database.
  * @param cwd Directory or null for global tasks. Use undefined for all lists.
+ * @param search Optional SQLite FTS5 expression matching descriptions.
  * @returns Matching tasks.
  */
-export function list(db: DB, cwd: string | null | undefined): Task[] {
+export function list(
+  db: DB,
+  cwd: string | null | undefined,
+  search?: string
+): Task[] {
+  const params: (string | null)[] = [];
+  let from = 'tasks';
+  if (search !== undefined) {
+    from += ' JOIN task_search(?) AS matches ON matches.rowid = tasks.rowid';
+    params.push(search);
+  }
+  if (cwd !== undefined) {
+    from += ' WHERE tasks.cwd IS ?';
+    params.push(cwd);
+  }
   const query = db.prepare(`
-    SELECT * FROM tasks ${cwd === undefined ? '' : 'WHERE cwd IS ?'}
-    ORDER BY created, rowid
+    SELECT tasks.* FROM ${from} ORDER BY tasks.created, tasks.rowid
   `);
-  return query.all(...(cwd === undefined ? [] : [cwd])) as unknown as Task[];
+  return query.all(...params) as unknown as Task[];
 }
 
 /**

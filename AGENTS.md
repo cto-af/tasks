@@ -32,6 +32,9 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
 
 ## Storage invariants
 
+- Schema version 0 uses SQLite's default `PRAGMA user_version`. For future
+  migrations, update it in the same transaction as the schema changes.
+
 - Use `node:sqlite` Database with the DatabaseSync fallback for earlier
   Node 26 releases. Keep the shared namespace used by sibling project
   `ca`. The default file is `tasks/tasks.db` under `envPaths('@cto.af').data`.
@@ -41,6 +44,9 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
 - Allocate the lowest unused integer from zero per scope. Accept base36
   case-insensitively and emit lowercase. IDs convey neither age nor priority.
   `del`, `done`, and `rm` permanently remove tasks and free IDs immediately.
+- `task_search` is an external-content FTS5 index keyed by SQLite rowid.
+  Keep the insert, update and delete triggers in sync with schema changes.
+  `find` accepts FTS5 expressions and preserves chronological order.
 - Keep allocation and insertion together inside `write()` (BEGIN IMMEDIATE).
   Moves and multi-ID deletes are atomic. Avoid holding a write lock while
   waiting for stdin or an editor. Preserve the edit conflict check.

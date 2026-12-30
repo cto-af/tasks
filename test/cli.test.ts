@@ -254,3 +254,28 @@ test('TTY output styles task IDs and keeps machine output plain', async t => {
   await createProgram({stdout}).parseAsync(['ls', '-j'], {from: 'user'});
   assert.equal(JSON.parse(stdout.read().toString())[0].id, '0');
 });
+
+test('find supports FTS5 expressions and tracks edits, moves and deletion', async t => {
+  const {dir} = await fixture(t);
+  await run(['add', 'Review parser']);
+  await run(['add', '-g', 'Parser release notes']);
+  await run(['add', '-C', dir, 'Review notes']);
+  assert.equal(await run(['find', 'parse']), '');
+  assert.equal(await run(['find', 'par* AND review']), '0  Review parser');
+  assert.equal(await run(['find', '-g', '"release notes"']), '0  Parser release notes');
+  assert.equal(await run(['find', '-C', dir, 'review NOT parser']), '0  Review notes');
+  const all = JSON.parse(await run(['find', '-aj', 'parser OR notes']));
+  assert.deepEqual(all.map((task: {description: string}) => task.description), [
+    'Review parser',
+    'Parser release notes',
+    'Review notes',
+  ]);
+  await run(['edit', '0', 'Finish docs']);
+  assert.equal(await run(['find', 'parser']), '');
+  await run(['mv', '0', dir]);
+  assert.equal(await run(['find', 'docs']), '');
+  assert.equal(await run(['find', '-C', dir, 'docs']), '1  Finish docs');
+  await run(['rm', '-C', dir, '1']);
+  assert.equal(await run(['find', '-a', 'docs']), '');
+  await assert.rejects(run(['find', '"unfinished']), /unterminated string/u);
+});

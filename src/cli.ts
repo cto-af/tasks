@@ -160,11 +160,13 @@ export function createProgram(options: ProgramOptions = {}): Command {
     }
   }
 
-  async function query(opts: View, search = '', count = false): Promise<void> {
+  async function query(
+    opts: View,
+    search?: string,
+    count = false
+  ): Promise<void> {
     using db = await openTasks();
-    const needle = search.toLowerCase();
-    const tasks = list(db, opts.all ? undefined : await scope(opts))
-      .filter(task => task.description.toLowerCase().includes(needle));
+    const tasks = list(db, opts.all ? undefined : await scope(opts), search);
     if (count) {
       printLine(String(tasks.length));
     } else {
@@ -194,13 +196,14 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .option('--ids', 'print IDs only')
     .action((_, cmd: Command) => query(cmd.optsWithGlobals()));
 
-  program.command('find <text>').description('Search descriptions ignoring case')
+  program.command('find <query>')
+    .description('Search descriptions with SQLite FTS5')
     .action(async (text: string, _, cmd: Command) => {
       await query(cmd.optsWithGlobals(), text);
     });
 
   program.command('count').description('Count tasks')
-    .action((_, cmd: Command) => query(cmd.optsWithGlobals(), '', true));
+    .action((_, cmd: Command) => query(cmd.optsWithGlobals(), undefined, true));
 
   program.command('show <id>').description('Show a full task')
     .action(async (value: string, _, cmd: Command) => {

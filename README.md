@@ -29,7 +29,7 @@ t done 0
 | `t edit` | Open a blank editor to create a task and print its new ID. |
 | `t edit <id> [description]` | Replace the text or open `$EDITOR` (fallbacks are `$VISUAL` and `vi`). |
 | `t del <id>...`, `t done <id>...`, `t rm <id>...` | Permanently remove tasks. If any ID is missing, keep them all. |
-| `t find <text>` | Search full descriptions, ignoring case. |
+| `t find <query>` | Search descriptions with SQLite FTS5. |
 | `t which` | Print the absolute SQLite database path without opening it. |
 | `t count` | Print the number of tasks. |
 | `t mv <id> <dir>` | Move to an existing directory, keeping the creation time. Print the destination ID. |
@@ -43,6 +43,23 @@ are preserved. Trailing line breaks are removed and blank tasks are rejected.
 Each list reuses its lowest free base36 ID, starting at `0` and continuing
 through `9`, `a` to `z`, then `10`. Input accepts either case. IDs carry no
 priority or age information. There is no archive.
+
+## Search
+
+`t find` matches whole words, ignoring case and diacritics. Use a trailing
+`*` for prefixes. For example, `parse` alone no longer matches `parser`.
+Quote the query for Fish so the shell passes it as one argument.
+
+```fish
+t find 'par*'
+t find 'parser AND regression'
+t find -g '"release notes"'
+t find -a '(parser OR compiler) NOT documentation'
+```
+
+Use uppercase Boolean operators. Adjacent words imply AND. Results follow
+the same scope and oldest-first order as `t ls`. See the
+[FTS5 query syntax](https://www.sqlite.org/fts5.html#full_text_query_syntax).
 
 ## Scope and output
 
@@ -94,7 +111,7 @@ Run `pnpm benchmark` with Node.js 26.9 or newer. The script compiles the
 project and uses `@cto.af/bench` with Node's experimental benchmark runner.
 
 Each in-memory database has two directories and one global list, with
-10 or 1,000 tasks per list. The suite measures ID lookup, listing one or
+10 or 1,000 tasks per list. The suite measures ID lookup, full-text search, listing one or
 all scopes, and adding then deleting a task in one transaction. The dense
 list has consecutive IDs starting at zero. The other directory has ID 1
 free. Deleting the new row restores the starting state for each iteration.

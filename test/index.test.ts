@@ -1,6 +1,7 @@
 import {databasePath, get, insert, list, openTasks, write} from '@cto.af/tasks';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
+import {fixture} from './fixture.ts';
 import path from 'node:path';
 import {test} from 'node:test';
 
@@ -66,4 +67,35 @@ test('duplicate global IDs roll back the entire write', async () => {
   }), /UNIQUE constraint failed/u);
   assert.deepEqual(list(db, undefined), []);
   assert.equal(write(db, () => insert(db, null, 'retry')), 0);
+});
+
+test('search index rolls back with tasks and handles reused IDs', async () => {
+  using db = await openTasks(':memory:');
+  write(db, () => insert(db, null, 'original'));
+  assert.throws(() => write(db, () => {
+    db.exec('DELETE FROM tasks');
+    insert(db, null, 'temporary');
+    throw new Error('abort');
+  }), /abort/u);
+  assert.equal(list(db, null, 'temporary').length, 0);
+  assert.equal(list(db, null, 'original').length, 1);
+  write(db, () => {
+    db.exec('DELETE FROM tasks');
+    insert(db, null, 'replacement');
+  });
+  assert.equal(list(db, null, 'original').length, 0);
+  assert.equal(list(db, null, 'replacement')[0]?.id, 0);
+});
+
+test('schema starts at zero and newer versions are preserved', async t => {
+  const {file} = await fixture(t);
+  {
+    using db = await openTasks(file);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 0);
+    db.exec('PRAGMA user_version = 1');
+  }
+  const unsupported = /Unsupported task database schema version: 1/u;
+  await assert.rejects(openTasks(file), unsupported);
+  // A second open must still fail if the first left the version intact.
+  await assert.rejects(openTasks(file), unsupported);
 });

@@ -41,8 +41,14 @@ for (const size of [10, 1000]) {
   assert.equal(list(db, null).length, size);
   assert.equal(list(db, undefined).length, 3 * size);
 
+  const search = `"Task ${size - 1}"`;
+  assert.equal(list(db, dense, search).length, 1);
+  assert.equal(list(db, undefined, search).length, 3);
+
   const iterations = 20000 / size;
   measure(`get by ID / ${size}`, () => get(db, dense, size - 1), 2000);
+  measure(`find directory / ${size}`, () => list(db, dense, search), 500);
+  measure(`find all / ${3 * size}`, () => list(db, undefined, search), 500);
   measure(`list directory / ${size}`, () => list(db, dense), iterations);
   measure(`list global / ${size}`, () => list(db, null), iterations);
   measure(`list all / ${3 * size}`, () => list(db, undefined), iterations);
