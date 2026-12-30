@@ -60,6 +60,15 @@ Base36 IDs are local to a list, are immediately reusable, and convey no
 priority. If the current description conflicts with the user's reference,
 resolve the mismatch before acting.
 
+## Before implementing a new task
+
+In a Git repository, run `git status --porcelain --untracked-files=all`
+at the project root before starting each new task. Proceed only if the
+command succeeds with no output. If there are staged, unstaged, or
+untracked changes, report them and pause implementation. Do not commit,
+stash, or discard changes to clear the working tree without explicit
+user direction.
+
 ## Follow changes while working
 
 For an ongoing project session, capture the revision **before** listing
