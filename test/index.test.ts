@@ -1,4 +1,4 @@
-import {databasePath, get, insert, list, openTasks, write} from '@cto.af/tasks';
+import {count, databasePath, get, insert, list, openTasks, write} from '@cto.af/tasks';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
 import {fixture} from './fixture.ts';
@@ -98,4 +98,19 @@ test('schema starts at zero and newer versions are preserved', async t => {
   await assert.rejects(openTasks(file), unsupported);
   // A second open must still fail if the first left the version intact.
   await assert.rejects(openTasks(file), unsupported);
+});
+
+test('count distinguishes empty, directory, global and all scopes', async () => {
+  using db = await openTasks(':memory:');
+  assert.equal(count(db, undefined), 0);
+  const cwd = process.cwd();
+  write(db, () => {
+    insert(db, cwd, 'first');
+    insert(db, cwd, 'second');
+    insert(db, null, 'global');
+  });
+  assert.equal(count(db, cwd), 2);
+  assert.equal(count(db, path.join(cwd, 'other')), 0);
+  assert.equal(count(db, null), 1);
+  assert.equal(count(db, undefined), 3);
 });

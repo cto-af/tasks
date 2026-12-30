@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {Command, Option} from 'commander';
 import type {Readable, Writable} from 'node:stream';
-import {type Task, databasePath, get, insert, list, openTasks, write} from './index.js';
+import {type Task, count, databasePath, get, insert, list, openTasks, write} from './index.js';
 import {readFile, realpath, stat} from 'node:fs/promises';
 import {edit} from './editor.js';
 import {homedir} from 'node:os';
@@ -160,18 +160,10 @@ export function createProgram(options: ProgramOptions = {}): Command {
     }
   }
 
-  async function query(
-    opts: View,
-    search?: string,
-    count = false
-  ): Promise<void> {
+  async function query(opts: View, search?: string): Promise<void> {
     using db = await openTasks();
-    const tasks = list(db, opts.all ? undefined : await scope(opts), search);
-    if (count) {
-      printLine(String(tasks.length));
-    } else {
-      display(tasks, opts);
-    }
+    const cwd = opts.all ? undefined : await scope(opts);
+    display(list(db, cwd, search), opts);
   }
 
   program.command('which').description('Print the SQLite database path')
@@ -203,7 +195,12 @@ export function createProgram(options: ProgramOptions = {}): Command {
     });
 
   program.command('count').description('Count tasks')
-    .action((_, cmd: Command) => query(cmd.optsWithGlobals(), undefined, true));
+    .action(async (_, cmd: Command) => {
+      const opts = cmd.optsWithGlobals<View>();
+      using db = await openTasks();
+      const cwd = opts.all ? undefined : await scope(opts);
+      printLine(String(count(db, cwd)));
+    });
 
   program.command('show <id>').description('Show a full task')
     .action(async (value: string, _, cmd: Command) => {

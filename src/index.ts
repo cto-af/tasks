@@ -102,6 +102,21 @@ export function write<T>(db: DB, action: () => T): T {
 }
 
 /**
+ * Count tasks without loading their descriptions.
+ *
+ * @param db Open task database.
+ * @param cwd Directory or null for global tasks. Use undefined for all lists.
+ * @returns Number of matching tasks.
+ */
+export function count(db: DB, cwd: string | null | undefined): number {
+  const sql = 'SELECT COUNT(*) AS total FROM tasks';
+  const row = cwd === undefined ?
+    db.prepare(sql).get() :
+    db.prepare(`${sql} WHERE cwd IS ?`).get(cwd);
+  return row?.total as number;
+}
+
+/**
  * Read tasks in creation order.
  *
  * @param db Open task database.

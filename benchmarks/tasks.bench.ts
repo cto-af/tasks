@@ -1,4 +1,4 @@
-import {get, insert, list, openTasks, write} from '@cto.af/tasks';
+import {count, get, insert, list, openTasks, write} from '@cto.af/tasks';
 import {after} from 'node:bench';
 import assert from 'node:assert/strict';
 import {measure} from '@cto.af/bench';
@@ -37,6 +37,9 @@ for (const size of [10, 1000]) {
   assert.equal(cycle(dense), size);
   assert.equal(cycle(gap), 1);
   assert.equal(get(db, dense, size - 1).description, `Task ${size - 1}`);
+  assert.equal(count(db, dense), size);
+  assert.equal(count(db, null), size);
+  assert.equal(count(db, undefined), 3 * size);
   assert.equal(list(db, dense).length, size);
   assert.equal(list(db, null).length, size);
   assert.equal(list(db, undefined).length, 3 * size);
@@ -49,6 +52,9 @@ for (const size of [10, 1000]) {
   measure(`get by ID / ${size}`, () => get(db, dense, size - 1), 2000);
   measure(`find directory / ${size}`, () => list(db, dense, search), 500);
   measure(`find all / ${3 * size}`, () => list(db, undefined, search), 500);
+  measure(`count directory / ${size}`, () => count(db, dense), 1000);
+  measure(`count global / ${size}`, () => count(db, null), 1000);
+  measure(`count all / ${3 * size}`, () => count(db, undefined), 2000);
   measure(`list directory / ${size}`, () => list(db, dense), iterations);
   measure(`list global / ${size}`, () => list(db, null), iterations);
   measure(`list all / ${3 * size}`, () => list(db, undefined), iterations);
