@@ -1,9 +1,10 @@
-import {add, changes, count, edit as editTask, get, list, move, openTasks, remove, revision, snapshot, watch} from '@cto.af/tasks';
+import {type TaskList, Tasks} from '@cto.af/tasks';
 import {after, bench} from 'node:bench';
 import {batch, measure} from '@cto.af/bench';
 import {mkdtemp, rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {backup} from 'node:sqlite';
+import {openTasks} from '#database';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
@@ -12,11 +13,15 @@ import {write} from '#storage';
 const dir = await mkdtemp(path.join(tmpdir(), 'tasks-bench-'));
 after(() => rm(dir, {recursive: true, force: true}));
 
-const dense = path.resolve('dense');
-const gap = path.resolve('gap');
-
 for (const size of [10, 1000]) {
-  const db = await openTasks({file: ':memory:', author: 'benchmark'});
+  // Share an isolated memory database with a separate fixture connection.
+  const options = {file: `file:tasks-${size}?mode=memory&cache=shared`, author: 'benchmark'};
+  const db = await openTasks(options);
+  assert.equal(db.location(), null);
+  const tasks = await Tasks.open(options);
+  after(() => tasks.close());
+  const dense = tasks.current;
+  const gap = await tasks.directory(dir);
   after(() => db.close());
 
   // Seed equal-sized lists without measuring setup or repeated ID scans.
@@ -27,13 +32,13 @@ for (const size of [10, 1000]) {
       const created = Temporal.Instant.fromEpochMilliseconds(id).toString({
         fractionalSecondDigits: 3,
       });
-      for (const cwd of [dense, gap, null]) {
-        seed.run(cwd, cwd === gap && id > 0 ? id + 1 : id, created, `Task ${id}`, randomUUID());
+      for (const cwd of [dense.cwd, gap.cwd, null]) {
+        seed.run(cwd, cwd === gap.cwd && id > 0 ? id + 1 : id, created, `Task ${id}`, randomUUID());
       }
     }
   });
 
-  const head = revision(db);
+  const head = tasks.revision();
   const lastId = (size - 1).toString(36);
   const file = path.join(dir, `${size}.db`);
   await backup(db, file);
@@ -49,42 +54,42 @@ for (const size of [10, 1000]) {
   }
 
   function edit(): string {
-    const task = get(db, dense, '0');
+    const task = dense.get('0');
     const text = task.description === 'Task 0' ? 'Edited' : 'Task 0';
-    return editTask(db, task, text).version;
+    return dense.edit(task, text).version;
   }
 
   function roundTrip(): string {
-    const moved = move(db, get(db, dense, '0'), gap);
-    return move(db, moved, dense).id;
+    const moved = dense.move(dense.get('0'), gap);
+    return gap.move(moved, dense).id;
   }
 
   // Stop after the initial snapshot, without waiting for a poll.
   async function watchInitial(): Promise<number> {
     let seen = 0;
-    using reader = await openTasks({file});
-    for await (const {task} of watch(reader, dense, {initial: true})) {
-      if (task.cwd === dense && ++seen === size) {
+    using reader = await Tasks.open({file});
+    for await (const {task} of reader.current.watch({initial: true})) {
+      if (task.cwd === dense.cwd && ++seen === size) {
         break;
       }
     }
     return seen;
   }
 
-  function cycle(cwd: string): string {
-    const task = add(db, cwd, 'New task');
-    return remove(db, cwd, task.id).id;
+  function cycle(view: TaskList): string {
+    const task = view.add('New task');
+    return view.remove(task.id).id;
   }
 
   assert.equal(head, 3 * size);
   assert.equal(await watchInitial(), size);
-  assert.equal(get(db, dense, '0').author, 'benchmark');
-  assert.equal(changes(db, dense, {since: head}).length, 0);
-  assert.equal(changes(db, dense, {since: head - 3}).length, 1);
-  assert.equal(changes(db, undefined, {since: 0}).length, head);
+  assert.equal(dense.get('0').author, 'benchmark');
+  assert.equal(dense.changes({since: head}).length, 0);
+  assert.equal(dense.changes({since: head - 3}).length, 1);
+  assert.equal(tasks.all.changes({since: 0}).length, head);
   assert.notEqual(edit(), edit());
   assert.equal(roundTrip(), '0');
-  assert.deepEqual(changes(db, undefined, {since: head}).map(e => e.action), [
+  assert.deepEqual(tasks.all.changes({since: head}).map(e => e.action), [
     'ed',
     'ed',
     'rm',
@@ -95,17 +100,17 @@ for (const size of [10, 1000]) {
   assert.equal(cycle(dense), size.toString(36));
   assert.equal(cycle(gap), '1');
   reset.run(head);
-  assert.equal(get(db, dense, lastId).description, `Task ${size - 1}`);
-  assert.equal(count(db, dense), size);
-  assert.equal(count(db, null), size);
-  assert.equal(count(db, undefined), 3 * size);
-  assert.equal(list(db, dense).length, size);
-  assert.equal(list(db, null).length, size);
-  assert.equal(list(db, undefined).length, 3 * size);
+  assert.equal(dense.get(lastId).description, `Task ${size - 1}`);
+  assert.equal(dense.count(), size);
+  assert.equal(tasks.global.count(), size);
+  assert.equal(tasks.all.count(), 3 * size);
+  assert.equal(dense.list().length, size);
+  assert.equal(tasks.global.list().length, size);
+  assert.equal(tasks.all.list().length, 3 * size);
 
   const search = `"Task ${size - 1}"`;
-  assert.equal(list(db, dense, {search}).length, 1);
-  assert.equal(list(db, undefined, {search}).length, 3);
+  assert.equal(dense.find(search).length, 1);
+  assert.equal(tasks.all.find(search).length, 3);
 
   const iterations = 20000 / size;
 
@@ -120,7 +125,7 @@ for (const size of [10, 1000]) {
     const rows = db.prepare(`
       SELECT tasks.* FROM tasks WHERE tasks.cwd IS ?
       ORDER BY tasks.created, tasks.rowid
-    `).all(dense);
+    `).all(dense.cwd);
     return rows.map(raw => {
       const row = raw as unknown as TimedRow;
       row.id = row.id.toString(36);
@@ -140,7 +145,7 @@ for (const size of [10, 1000]) {
     });
   }
 
-  assert.deepEqual(readTimes(false), list(db, dense));
+  assert.deepEqual(readTimes(false), dense.list());
   assert.deepEqual(displayTimes(false), displayTimes(true));
   for (const eager of [false, true]) {
     const label = eager ? 'Instant' : 'string';
@@ -149,22 +154,22 @@ for (const size of [10, 1000]) {
     measure(`API JSON ${label} / ${size}`, () => JSON.stringify(readTimes(eager)), iterations);
   }
 
-  measure(`get by ID / ${size}`, () => get(db, dense, lastId), 2000);
-  measure(`find directory / ${size}`, () => list(db, dense, {search}), 500);
-  measure(`find all / ${3 * size}`, () => list(db, undefined, {search}), 500);
-  measure(`count directory / ${size}`, () => count(db, dense), 1000);
-  measure(`count global / ${size}`, () => count(db, null), 1000);
-  measure(`count all / ${3 * size}`, () => count(db, undefined), 2000);
-  measure(`list directory / ${size}`, () => list(db, dense), iterations);
-  measure(`list global / ${size}`, () => list(db, null), iterations);
-  measure(`list all / ${3 * size}`, () => list(db, undefined), iterations);
-  measure(`snapshot directory / ${size}`, () => snapshot(db, dense), iterations);
-  measure(`snapshot all / ${head}`, () => snapshot(db, undefined), iterations);
-  measure(`revision / ${head}`, () => revision(db), 2000);
-  measure(`idle poll / ${size}`, () => changes(db, dense, {since: head}), 1000);
-  measure(`resume one / ${size}`, () => changes(db, dense, {since: head - 3}), 1000);
-  measure(`replay directory / ${size}`, () => changes(db, dense, {since: 0}), iterations);
-  measure(`replay all / ${head}`, () => changes(db, undefined, {since: 0}), iterations);
+  measure(`get by ID / ${size}`, () => dense.get(lastId), 2000);
+  measure(`find directory / ${size}`, () => dense.find(search), 500);
+  measure(`find all / ${3 * size}`, () => tasks.all.find(search), 500);
+  measure(`count directory / ${size}`, () => dense.count(), 1000);
+  measure(`count global / ${size}`, () => tasks.global.count(), 1000);
+  measure(`count all / ${3 * size}`, () => tasks.all.count(), 2000);
+  measure(`list directory / ${size}`, () => dense.list(), iterations);
+  measure(`list global / ${size}`, () => tasks.global.list(), iterations);
+  measure(`list all / ${3 * size}`, () => tasks.all.list(), iterations);
+  measure(`snapshot directory / ${size}`, () => dense.snapshot(), iterations);
+  measure(`snapshot all / ${head}`, () => tasks.all.snapshot(), iterations);
+  measure(`revision / ${head}`, () => tasks.revision(), 2000);
+  measure(`idle poll / ${size}`, () => dense.changes({since: head}), 1000);
+  measure(`resume one / ${size}`, () => dense.changes({since: head - 3}), 1000);
+  measure(`replay directory / ${size}`, () => dense.changes({since: 0}), iterations);
+  measure(`replay all / ${head}`, () => tasks.all.changes({since: 0}), iterations);
   bench(`watch initial / ${size}`, async b => {
     const runs = size === 10 ? 20 : 5;
     b.start();

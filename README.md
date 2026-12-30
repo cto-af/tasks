@@ -182,14 +182,13 @@ as the final argument. An explicit guard cannot override a stale snapshot.
 
 All views and watchers share one connection, including when you pass
 `{file: ':memory:'}`. Leaving the `using` block or calling `tasks.close()`
-stops watchers and closes the connection. The lower-level functions that
-accept a database from `openTasks()` remain available.
+stops watchers and closes the connection. The connection stays private
+to the `Tasks` instance.
 
-Pass optional settings by name. For example, `tasks.prune({dryRun: true})`
-previews pruning with the default retention period. Both `Tasks.open()`
-and `openTasks()` accept `{file, author}`. With the lower-level API, use
-`find(db, cwd, query)` for full-text search and
-`prune(db, {days: 90, dryRun: true})` to preview a 90-day retention period.
+`Tasks.open({file, author})` accepts an optional filename and writer identity.
+Use `databasePath()` to resolve the default filename without opening a connection.
+To preview a 90-day retention period, call
+`tasks.prune({days: 90, dryRun: true})`.
 
 ### Queries and change streams
 
@@ -217,13 +216,9 @@ for await (const event of view.watch({since})) {
 }
 ```
 
-The lower-level equivalent is `snapshot(db, cwd)`. Both forms accept the
-same optional `{search}` filter as `list`. The filter applies only to the
-snapshot. Replay and watch include every change in the selected scope.
-
-The lower-level `watch(db, cwd, options)` takes the same open connection
-and scope as `changes(db, cwd, options)`. Pass the file to `openTasks({file})`
-instead of passing it to `watch`. Keep the connection open while iterating.
+`view.snapshot({search})` accepts the same filter as `view.list({search})`.
+The filter applies only to the snapshot. Replay and watch include every
+change in the selected scope. Keep the `Tasks` instance open while iterating.
 Ending a stream leaves the connection available for other operations.
 
 ### Handling errors
@@ -251,9 +246,9 @@ No-op edits and rolled-back transactions leave the revision unchanged.
 The change log retains task text, including earlier edits and removed
 tasks, until you prune it. Removing a task frees its ID immediately.
 
-The TypeScript API exposes `revision(db)` and `changes(db, cwd, {since})`.
-The latter returns snapshots after the specified revision in ascending
-order. Pass a directory, `null` for global tasks or `undefined` for all lists.
+Use `tasks.revision()` to read the database-wide cursor. Call
+`view.changes({since})` to read subsequent changes in revision order for
+the selected list, or `tasks.all.changes({since})` for all lists.
 Keep using the per-task `version` token for conditional updates.
 
 ## Pruning history

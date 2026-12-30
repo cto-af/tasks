@@ -5,6 +5,7 @@
   "main": "lib/index.js",
   "exports": "./lib/index.js",
   "imports": {
+    "#database": "./lib/database.js",
     "#storage": "./lib/storage.js"
   },
   "files": [

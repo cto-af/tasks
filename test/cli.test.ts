@@ -1,10 +1,11 @@
 import {PassThrough, Readable, Writable} from 'node:stream';
 import {insert, write} from '#storage';
 import {readFile, readdir, writeFile} from 'node:fs/promises';
+import {Tasks} from '@cto.af/tasks';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fixture} from './fixture.ts';
-import {openTasks} from '@cto.af/tasks';
+import {openTasks} from '#database';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
@@ -110,12 +111,8 @@ test('stdin, local timestamps, editing and moving', async t => {
 
 test('base36 IDs accept uppercase input and reuse lowercase IDs', async t => {
   const {file} = await fixture(t);
-  using db = await openTasks({file});
-  write(db, () => {
-    for (let i = 0; i < 36; i++) {
-      insert(db, null, String(i));
-    }
-  });
+  using tasks = await Tasks.open({file});
+  tasks.global.addMany(Array.from({length: 36}, (_, i) => String(i)));
   assert.equal(await run(['add', '-g', 'next']), '10');
   const rows = (await run(['ls', '-g'])).split('\n');
   assert.equal(rows[35], ' z  35');
@@ -494,12 +491,9 @@ test('revision tracks all scopes and watch preserves changes within a poll', asy
   });
   const done = program.parseAsync(['watch', '-j0', '--poll', '25'], {from: 'user'});
   await Promise.race([ready.promise, done]);
-  using db = await openTasks();
-  write(db, () => {
-    insert(db, process.cwd(), 'temporary');
-    db.exec("UPDATE tasks SET description = 'edited' WHERE cwd IS NOT NULL");
-    db.exec('DELETE FROM tasks WHERE cwd IS NOT NULL');
-  });
+  using tasks = await Tasks.open();
+  const task = tasks.current.add('temporary');
+  tasks.current.remove(tasks.current.edit(task, 'edited'));
   await t.waitFor(() => assert.match(output, /"action":"rm"/u));
   controller.abort();
   await done;

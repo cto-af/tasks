@@ -1,7 +1,8 @@
 # @cto.af/tasks
 
-Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
-`src/index.ts` (SQLite). The installed `t` runs generated `lib/cli.js`.
+Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) for the CLI,
+`src/index.ts` for the public API and `src/database.ts` for SQLite.
+Keep connections private to `Tasks`. The installed `t` runs generated `lib/cli.js`.
 
 ## Development
 
@@ -10,7 +11,8 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
   runs TypeDoc, ESLint and `npm pack --dry-run`.
 - For manual checks, export `T_DATABASE="$(mktemp -d)/tasks.db"` before
   running `./lib/cli.js`. Use one temporary file across invocations.
-  See `test/cli.test.ts` for isolated CLI tests and `test/index.test.ts` for API tests.
+  See `test/cli.test.ts` for CLI tests, `test/index.test.ts` for public API tests
+  and `test/database.test.ts` for SQLite internals.
 - Keep README and Bash/Zsh/Fish scripts in `completions/` in sync with commands.
   Completions rely on `t ls --ids` printing one ID per line.
 
