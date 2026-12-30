@@ -228,7 +228,11 @@ test('Commander routes help and errors through supplied streams', async () => {
   const stderr = new PassThrough();
   const program = createProgram({stdout, stderr});
   program.outputHelp();
-  assert.match(stdout.read().toString(), /Usage: t/u);
+  const help = stdout.read().toString() as string;
+  assert.match(help, /Usage: t/u);
+  const names = Array.from(help.matchAll(/^ {2}[a-z]+/gmu), m => m[0].trim());
+  assert.ok(names.includes('add') && names.includes('watch'));
+  assert.deepEqual(names, names.toSorted());
   assert.equal(stderr.read(), null);
   program.outputHelp({error: true});
   assert.match(stderr.read().toString(), /Usage: t/u);

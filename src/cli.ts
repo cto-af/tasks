@@ -60,7 +60,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       getErrHasColors: () => hasColors(stderr),
     })
     .description('Manage directory and global task lists')
-    .configureHelp({sortOptions: true});
+    .configureHelp({sortOptions: true, sortSubcommands: true});
 
   const allOption = new Option('-a, --all', 'include all lists')
     .conflicts(['global', 'directory']);
