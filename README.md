@@ -34,6 +34,9 @@ t done 0
 | `t count` | Print the number of tasks. |
 | `t mv <id> <dir>` | Move to an existing directory, keeping the creation time. Print the destination ID. |
 
+The editor command accepts arguments such as `code --wait`. Quote paths
+containing spaces. The editor runs directly, without shell expansion.
+
 Use `t add -- "-starts with a dash"` for leading dashes. Embedded newlines
 are preserved. Trailing line breaks are removed and blank tasks are rejected.
 

@@ -2,12 +2,11 @@
 import {Command, Option} from 'commander';
 import type {Readable, Writable} from 'node:stream';
 import {type Task, databasePath, get, insert, list, openTasks, write} from './index.js';
-import {homedir, tmpdir} from 'node:os';
-import {mkdtemp, readFile, realpath, rm, stat, writeFile} from 'node:fs/promises';
-import {once} from 'node:events';
+import {readFile, realpath, stat} from 'node:fs/promises';
+import {edit} from './editor.js';
+import {homedir} from 'node:os';
 import path from 'node:path';
 import {text as readText} from 'node:stream/consumers';
-import {spawn} from 'node:child_process';
 import {styleText} from 'node:util';
 
 type Output = Writable & {isTTY?: boolean; columns?: number};
@@ -98,37 +97,6 @@ export function createProgram(options: ProgramOptions = {}): Command {
       end--;
     }
     return text.slice(0, end);
-  }
-
-  async function edit(text: string): Promise<string> {
-    const dir = await mkdtemp(path.join(tmpdir(), 'tasks-'));
-    const file = path.join(dir, 'task.txt');
-    try {
-      await writeFile(file, text);
-      const editor = process.env.EDITOR || process.env.VISUAL || 'vi';
-      const arg = process.platform === 'win32' ? '"%TASK_FILE%"' : '"$TASK_FILE"';
-      const child = spawn(`${editor} ${arg}`, {
-        shell: true,
-        stdio: [
-          stdin === process.stdin ? 'inherit' : 'pipe',
-          stdout === process.stdout ? 'inherit' : 'pipe',
-          stderr === process.stderr ? 'inherit' : 'pipe',
-        ],
-        env: {...process.env, TASK_FILE: file},
-      });
-      if (child.stdin) {
-        stdin.pipe(child.stdin);
-      }
-      child.stdout?.pipe(stdout, {end: false});
-      child.stderr?.pipe(stderr, {end: false});
-      const [code, signal] = await once(child, 'close');
-      if (code !== 0) {
-        throw new Error(`Editor failed (${signal ?? code})`);
-      }
-      return await readFile(file, 'utf8');
-    } finally {
-      await rm(dir, {recursive: true, force: true});
-    }
   }
 
   function style(
@@ -282,15 +250,16 @@ export function createProgram(options: ProgramOptions = {}): Command {
       cmd: Command
     ) => {
       const opts = cmd.optsWithGlobals<View>();
+      const streams = {stdin, stdout, stderr};
       if (value === undefined) {
-        await add(opts, await edit(''));
+        await add(opts, await edit('', streams));
         return;
       }
       using db = await openTasks();
       const cwd = await scope(opts);
       const id = parseId(value);
       const task = get(db, cwd, id);
-      const description = clean(text ?? await edit(task.description));
+      const description = clean(text ?? await edit(task.description, streams));
       const result = db.prepare(`UPDATE tasks SET description = ?
         WHERE cwd IS ? AND id = ? AND created = ? AND description = ?`)
         .run(description, cwd, id, task.created, task.description);

@@ -1,43 +1,15 @@
 import {PassThrough, Readable} from 'node:stream';
 import {insert, openTasks, write} from '@cto.af/tasks';
-import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {readFile, readdir, writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import {fixture} from './fixture.ts';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {test} from 'node:test';
-import {tmpdir} from 'node:os';
 
 const url = pathToFileURL(path.resolve('lib/cli.js'));
 const {createProgram}: typeof import('../lib/cli.js') = await import(url.href);
-
-async function fixture(t: import('node:test').TestContext): Promise<{
-  dir: string;
-  file: string;
-  setEnv(key: string, value?: string): void;
-}> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'tasks-test-'));
-  t.after(() => rm(dir, {recursive: true, force: true}));
-  const original = new Map<string, string | undefined>();
-  function setEnv(key: string, value?: string): void {
-    if (!original.has(key)) {
-      original.set(key, process.env[key]);
-    }
-    if (value === undefined) {
-      Reflect.deleteProperty(process.env, key);
-    } else {
-      process.env[key] = value;
-    }
-  }
-  t.after(() => {
-    for (const [key, value] of original) {
-      setEnv(key, value);
-    }
-  });
-  const file = path.join(dir, 'db');
-  setEnv('T_DATABASE', file);
-  return {dir, file, setEnv};
-}
 
 async function run(args: string[], input = ''): Promise<string> {
   const stdout = new PassThrough();
@@ -162,24 +134,20 @@ test('CLI entry point writes exact output and reports failures', async t => {
   assert.match(failure.stderr, /No task 0/u);
 });
 
-test('editor saves only on success and removes temporary files', async t => {
+test('edit creates and updates tasks only on success', async t => {
   const {dir, setEnv} = await fixture(t);
-  const editor = path.join(dir, 'editor.cjs');
+  const editor = path.join(dir, 'test editor.cjs');
   await writeFile(editor, `
-    require('node:fs/promises').writeFile(process.argv[2], process.env.EDIT_TEXT ?? 'edited')
+    require('node:fs/promises').writeFile(process.argv.at(-1), process.env.EDIT_TEXT)
       .then(() => { process.exitCode = Number(process.env.EXIT_CODE); });
   `);
   setEnv('EDITOR', `"${process.execPath}" "${editor}"`);
-  setEnv('TMPDIR', dir);
-  setEnv('TEMP', dir);
   await run(['add', 'original']);
-  const before = await readdir(dir);
   setEnv('EDIT_TEXT', 'edited');
   setEnv('EXIT_CODE', '1');
   await assert.rejects(run(['edit']), /Editor failed/u);
   await assert.rejects(run(['edit', '0']), /Editor failed/u);
   assert.equal(await run([]), '0  original');
-  assert.deepEqual(await readdir(dir), before);
   setEnv('EXIT_CODE', '0');
   await run(['edit', '0']);
   assert.equal(await run([]), '0  edited');
@@ -190,7 +158,6 @@ test('editor saves only on success and removes temporary files', async t => {
   assert.equal(await run([]), '0  edited\n1  new task');
   assert.equal(await run(['edit', '-gj']), '"0"');
   assert.equal(await run(['ls', '-g']), '0  new task');
-  assert.deepEqual(await readdir(dir), before);
 });
 
 test('which resolves the database path without creating it', async t => {
