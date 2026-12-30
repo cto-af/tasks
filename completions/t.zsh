@@ -1,0 +1,19 @@
+_tasks_complete() {
+  local cmd i
+  local -a scope ids
+  for ((i=2; i<CURRENT; i++)); do
+    case "$words[i]" in
+      -g|--global) scope+=(-g) ;;
+      -C|--directory) scope+=(-C "$words[++i]") ;;
+      -*) ;;
+      *) cmd=${cmd:-$words[i]} ;;
+    esac
+  done
+  case "$cmd" in
+    '') compadd add ls list show find count edit del done mv ;;
+    show|edit|del|done|mv)
+      ids=("${(@f)$(t ls --ids "${scope[@]}")}")
+      compadd -a ids ;;
+  esac
+}
+compdef _tasks_complete t

@@ -7,6 +7,8 @@ on:
 jobs:
   build:
     uses: cto-af/workflows/.github/workflows/node-ci.yml@main
+    with:
+      versions: "[26]"
     secrets:
       CODECOV_TOKEN: secrets.CODECOV_TOKEN
 

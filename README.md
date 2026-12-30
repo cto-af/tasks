@@ -1,31 +1,75 @@
 # @cto.af/tasks
 
-Description
+`t` keeps a task list for each working directory and a global list for the
+current user. Requires Node.js 26 or newer.
 
-## Installation
+## Try it locally
+
+Run `pnpm install` and `pnpm build`, then use `node lib/cli.js` in place of
+`t`. To install the built CLI globally from this checkout, run `npm install -g .`.
 
 ```sh
-npm install @cto.af/tasks
+t add "Review the parser changes"
+echo "Update tests" | t add
+t add -g "Renew passport"
+t
+t ls --all
+t show 0
+t edit 0 "Review the parser and lexer"
+t done 0
 ```
 
-## API
+## Commands
 
-Full [API documentation](http://cto-af.github.io/tasks/) is available.
+| Command | Behavior |
+| --- | --- |
+| `t`, `t ls`, `t list` | Show the current directory's tasks, oldest first. |
+| `t add [description]` | Print the new ID. Omit the description to read stdin until EOF. |
+| `t show <id>` | Show the full text, creation time and directory. |
+| `t edit <id> [description]` | Replace the text or open `$EDITOR` (fallbacks are `$VISUAL` and `vi`). |
+| `t del <id>...`, `t done <id>...` | Permanently remove tasks. If any ID is missing, keep them all. |
+| `t find <text>` | Search full descriptions, ignoring case. |
+| `t count` | Print the number of tasks. |
+| `t mv <id> <dir>` | Move to an existing directory, keeping the creation time. Print the destination ID. |
 
-Example:
+Use `t add -- "-starts with a dash"` for leading dashes. Embedded newlines
+are preserved. Trailing line breaks are removed and blank tasks are rejected.
 
-```js
+Each list reuses its lowest free base36 ID, starting at `0` and continuing
+through `9`, `a` to `z`, then `10`. Input accepts either case. IDs carry no
+priority or age information. There is no archive.
+
+## Scope and output
+
+- `-g, --global` selects the global list from any directory.
+- `-C, --directory <path>` selects a different working directory.
+- `-a, --all` includes every list for list, find and count. Choose only one
+  of these three scope options.
+- `-l, --long` shows creation times and full descriptions for list and find.
+  The compact view marks multiline tasks with an ellipsis.
+- `-j, --json` prints full task objects for list, find and show. Global
+  tasks have a null `cwd`. Add and move print a JSON string ID.
+- `-q, --quiet` suppresses the ID from add and move.
+- `t ls --ids` prints one ID per line.
+
+SQLite stores creation times in UTC. Output uses ISO 8601 with the local
+offset for that instant in the computer's current timezone. The default
+database is `tasks/tasks.db` under the data directory from
+`envPaths('@cto.af')`. Set `T_DATABASE` to override the file path.
+
+## Shell completion
+
+After global installation, source the matching script from your shell
+startup file. For Zsh, run this after `compinit`.
+
+```sh
+# Zsh
+source "$(npm root -g)/@cto.af/tasks/completions/t.zsh"
+# Bash
+source "$(npm root -g)/@cto.af/tasks/completions/t.bash"
 ```
 
-## Tests
+## Development
 
-Run `pnpm test` to compile the shared QUnit suite and run it in Node with c8.
-To run it in your browser, use `npm start`. This starts hostlocal, opens
-the test page, and rebuilds and reloads it when source or test files change.
-
-Add tests under `test/` with the suffix `.test.ts`. Run `pnpm ts`
-to rebuild the page without running the Node suite.
-
----
-[![Build Status](https://github.com/cto-af/tasks/workflows/Tests/badge.svg)](https://github.com/cto-af/tasks/actions?query=workflow%3ATests)
-[![codecov](https://codecov.io/gh/cto-af/tasks/branch/main/graph/badge.svg?token=N7B7YLIDM4)](https://codecov.io/gh/cto-af/tasks)
+Run `pnpm test` for the Node test suite with c8 coverage. The full build
+also generates API documentation, runs ESLint and checks package contents.
