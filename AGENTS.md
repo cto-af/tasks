@@ -1,0 +1,46 @@
+# @cto.af/tasks
+
+Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
+`src/index.ts` (SQLite). The installed `t` runs generated `lib/cli.js`.
+
+## Development
+
+- `pnpm ts` compiles and sets the executable bit via `postts`.
+- `pnpm test` runs compiled `node:test` tests with c8. `pnpm build` also
+  runs TypeDoc, ESLint and `npm pack --dry-run`.
+- For manual checks, export `T_DATABASE="$(mktemp -d)/tasks.db"` before
+  running `./lib/cli.js`. Use one temporary file across invocations.
+  See `test/index.test.ts` for isolated CLI tests.
+- Keep README and Bash/Zsh/Fish scripts in `completions/` in sync with commands.
+  Completions rely on `t ls --ids` printing one ID per line.
+
+## CLI contracts
+
+- Define shared short flags on the base command. Commander parses clusters
+  together, so splitting flags across commands can break `ls -lg` even when
+  `ls -gl` works. Use `cmd.optsWithGlobals()` in actions and `preAction` to
+  restrict flags to applicable commands. Test both orders and `ls -aj`.
+- `t` defaults to `list` (`ls`). Scope is the exact working directory.
+  `-C` selects another directory, `-g` the user's global list, and `-a`
+  all lists including global. These options are mutually exclusive.
+- `add` without an argument reads stdin to EOF. Preserve embedded newlines,
+  strip trailing line breaks and reject blank text. Add and move print the
+  allocated ID by default. Keep stdout scriptable.
+- Store creation times in UTC. Display ISO 8601 in the current timezone
+  using the offset at creation, including in JSON. Preserve creation time
+  on edit and move. List oldest first, breaking ties by rowid.
+
+## Storage invariants
+
+- Use `node:sqlite` Database with the DatabaseSync fallback for earlier
+  Node 26 releases. Keep the shared namespace used by sibling project
+  `ca`. The default file is `tasks/tasks.db` under `envPaths('@cto.af').data`.
+- Scope is an absolute path, SQL NULL for global, or JS undefined for an
+  all-lists query. Use `cwd IS ?`. SQLite allows duplicate NULLs under
+  `UNIQUE(cwd, id)`, so retain the partial unique index for global IDs.
+- Allocate the lowest unused integer from zero per scope. Accept base36
+  case-insensitively and emit lowercase. IDs convey neither age nor priority.
+  `del` and `done` permanently remove tasks and free IDs immediately.
+- Keep allocation and insertion together inside `write()` (BEGIN IMMEDIATE).
+  Moves and multi-ID deletes are atomic. Avoid holding a write lock while
+  waiting for stdin or an editor. Preserve the edit conflict check.

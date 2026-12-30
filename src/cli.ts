@@ -11,7 +11,20 @@ const program = new Command().name('t')
   .addOption(new Option('-g, --global', 'use the global list').conflicts('directory'))
   .option('-C, --directory <path>', 'select another directory')
   .option('-q, --quiet', 'suppress confirmation output')
-  .option('-j, --json', 'print JSON');
+  .option('-j, --json', 'print JSON')
+  .addOption(new Option('-a, --all', 'all lists (list, find, count)')
+    .conflicts(['global', 'directory']))
+  .option('-l, --long', 'timestamps and full descriptions (list, find)')
+  .configureHelp({showGlobalOptions: true, sortOptions: true})
+  .hook('preAction', (_, cmd) => {
+    const {all, long} = cmd.optsWithGlobals();
+    if (all && !['list', 'find', 'count'].includes(cmd.name())) {
+      cmd.error('--all requires list, find or count');
+    }
+    if (long && !['list', 'find'].includes(cmd.name())) {
+      cmd.error('--long requires list or find');
+    }
+  });
 
 function printLine(value: string | number): void {
   process.stdout.write(`${value}\n`);
@@ -24,8 +37,7 @@ function directory(dir: string): string {
   return realpathSync(dir);
 }
 
-function scope(): string | null {
-  const opts = program.opts();
+function scope(opts: View): string | null {
   if (opts.global) {
     return null;
   }
@@ -65,8 +77,7 @@ function edit(text: string): string {
   }
 }
 
-function confirm(id: number): void {
-  const {quiet, json} = program.opts();
+function confirm({quiet, json}: View, id: number): void {
   if (!quiet) {
     const value = id.toString(36);
     printLine(json ? JSON.stringify(value) : value);
@@ -96,6 +107,9 @@ interface View {
   long?: boolean;
   ids?: boolean;
   json?: boolean;
+  quiet?: boolean;
+  global?: boolean;
+  directory?: string;
 }
 
 function display(tasks: Task[], opts: View, single = false): void {
@@ -104,7 +118,7 @@ function display(tasks: Task[], opts: View, single = false): void {
     id: task.id.toString(36),
     created: localTime(task.created),
   }));
-  if (opts.json || program.opts().json) {
+  if (opts.json) {
     printLine(JSON.stringify(single ? rows[0] : rows));
     return;
   }
@@ -125,13 +139,9 @@ function display(tasks: Task[], opts: View, single = false): void {
 }
 
 function query(opts: View, search = '', count = false): void {
-  const {global, directory: dir} = program.opts();
-  if (opts.all && (global || dir)) {
-    throw new Error('--all conflicts with --global and --directory');
-  }
   using db = openTasks();
   const needle = search.toLowerCase();
-  const tasks = list(db, opts.all ? undefined : scope())
+  const tasks = list(db, opts.all ? undefined : scope(opts))
     .filter(task => task.description.toLowerCase().includes(needle));
   if (count) {
     printLine(tasks.length);
@@ -140,42 +150,52 @@ function query(opts: View, search = '', count = false): void {
   }
 }
 
+program.command('completions')
+  .description('Print the completion script for $SHELL (bash, zsh, fish)')
+  .action(() => {
+    const shell = path.basename(process.env.SHELL ?? '');
+    if (!['bash', 'zsh', 'fish'].includes(shell)) {
+      program.error(`Unsupported shell: ${shell || 'SHELL is unset'}. Expected bash, zsh or fish.`);
+    }
+    const file = new URL(`../completions/t.${shell}`, import.meta.url);
+    process.stdout.write(readFileSync(file));
+  });
+
 program.command('list', {isDefault: true}).alias('ls')
   .description('List oldest first')
-  .option('-a, --all', 'include all directories and global tasks')
-  .option('-j, --json', 'print JSON')
-  .option('-l, --long', 'show timestamps and full descriptions')
   .option('--ids', 'print IDs only')
-  .action((opts: View) => query(opts));
+  .action((_, cmd: Command) => query(cmd.optsWithGlobals()));
 
 program.command('find <text>').description('Search descriptions ignoring case')
-  .option('-a, --all', 'search all lists')
-  .option('-j, --json', 'print JSON')
-  .option('-l, --long', 'show timestamps and full descriptions')
-  .action((text: string, opts: View) => query(opts, text));
+  .action((text: string, _, cmd: Command) => {
+    query(cmd.optsWithGlobals(), text);
+  });
 
 program.command('count').description('Count tasks')
-  .option('-a, --all', 'count all lists')
-  .action((opts: View) => query(opts, '', true));
+  .action((_, cmd: Command) => query(cmd.optsWithGlobals(), '', true));
 
 program.command('show <id>').description('Show a full task')
-  .action((value: string) => {
+  .action((value: string, _, cmd: Command) => {
+    const opts = cmd.optsWithGlobals<View>();
     using db = openTasks();
-    display([get(db, scope(), parseId(value))], {all: true, long: true}, true);
+    const task = get(db, scope(opts), parseId(value));
+    display([task], {...opts, all: true, long: true}, true);
   });
 
 program.command('add [description]').description('Add a task from an argument or stdin')
-  .action((text?: string) => {
+  .action((text: string | undefined, _, cmd: Command) => {
+    const opts = cmd.optsWithGlobals<View>();
     const description = clean(text ?? readFileSync(0, 'utf8'));
     using db = openTasks();
-    confirm(write(db, () => insert(db, scope(), description)));
+    confirm(opts, write(db, () => insert(db, scope(opts), description)));
   });
 
 program.command('del <ids...>').alias('done')
   .description('Remove tasks permanently')
-  .action((values: string[]) => {
+  .action((values: string[], _, cmd: Command) => {
+    const opts = cmd.optsWithGlobals<View>();
     using db = openTasks();
-    const cwd = scope();
+    const cwd = scope(opts);
     write(db, () => {
       const remove = db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?');
       for (const id of values.map(parseId)) {
@@ -187,9 +207,10 @@ program.command('del <ids...>').alias('done')
   });
 
 program.command('edit <id> [description]').description('Replace text or open $EDITOR')
-  .action((value: string, text?: string) => {
+  .action((value: string, text: string | undefined, _, cmd: Command) => {
+    const opts = cmd.optsWithGlobals<View>();
     using db = openTasks();
-    const cwd = scope();
+    const cwd = scope(opts);
     const id = parseId(value);
     const task = get(db, cwd, id);
     const description = clean(text ?? edit(task.description));
@@ -202,12 +223,13 @@ program.command('edit <id> [description]').description('Replace text or open $ED
   });
 
 program.command('mv <id> <dir>').description('Move to another directory and print the new ID')
-  .action((value: string, dir: string) => {
+  .action((value: string, dir: string, _, cmd: Command) => {
+    const opts = cmd.optsWithGlobals<View>();
     using db = openTasks();
-    const cwd = scope();
+    const cwd = scope(opts);
     const target = directory(dir);
     const id = parseId(value);
-    confirm(write(db, () => {
+    confirm(opts, write(db, () => {
       const task = get(db, cwd, id);
       if (cwd === target) {
         return id;

@@ -59,14 +59,20 @@ database is `tasks/tasks.db` under the data directory from
 
 ## Shell completion
 
-After global installation, source the matching script from your shell
-startup file. For Zsh, run this after `compinit`.
+Run `t completions` to print the script for the shell named by `$SHELL`.
+An unset or unsupported shell causes an error. If your current shell differs
+from your login shell, override the variable with e.g. `SHELL=bash t completions`.
+
+For Bash or Zsh, add this to your startup file (after `compinit` in Zsh).
 
 ```sh
-# Zsh
-source "$(npm root -g)/@cto.af/tasks/completions/t.zsh"
-# Bash
-source "$(npm root -g)/@cto.af/tasks/completions/t.bash"
+source <(t completions)
+```
+
+For Fish, add this to `~/.config/fish/config.fish`.
+
+```fish
+t completions | source
 ```
 
 ## Development
