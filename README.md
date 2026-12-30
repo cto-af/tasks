@@ -170,6 +170,21 @@ All views and watchers share one connection, including when you pass
 stops watchers and closes the connection. The lower-level functions that
 accept a database from `openTasks()` remain available.
 
+### Handling errors
+
+Import the following errors from `@cto.af/tasks` and use `instanceof` to
+distinguish them. All four extend `TaskError`.
+
+| Error | Details |
+| --- | --- |
+| `TaskNotFoundError` | No task occupies `id` in `cwd`. |
+| `VersionConflictError` | For `id` in `cwd`, compare `expected` with `actual`. The latter is null if the task disappeared during editing. |
+| `UnsupportedSchemaError` | The database schema version is `actual`. The library supports `supported`. |
+| `ExpiredRevisionError` | The requested `since` cursor predates the `minimum` retained cursor. |
+
+On a conflict, read the task again and check its UUID and description
+before deciding whether to retry. A different task can reuse the same ID.
+
 ## Revisions
 
 A new database starts at revision zero. Each addition, edit or removal

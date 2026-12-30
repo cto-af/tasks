@@ -1,4 +1,4 @@
-import {ExpiredRevisionError, Tasks, add, addMany, changes, count, databasePath, edit, get, list, move, openTasks, prune, remove, removeMany, revision, watch} from '@cto.af/tasks';
+import {ExpiredRevisionError, TaskError, TaskNotFoundError, Tasks, UnsupportedSchemaError, VersionConflictError, add, addMany, changes, count, databasePath, edit, get, list, move, openTasks, prune, remove, removeMany, revision, watch} from '@cto.af/tasks';
 import {insert, write} from '#storage';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
@@ -96,8 +96,14 @@ test('schema starts at four and newer versions are preserved', async t => {
     assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 4);
     db.exec('PRAGMA user_version = 5');
   }
-  const unsupported = /Unsupported task database schema version: 5/u;
-  await assert.rejects(openTasks(file), unsupported);
+  const unsupported = {
+    constructor: UnsupportedSchemaError,
+    name: 'UnsupportedSchemaError',
+    message: 'Unsupported task database schema version: 5',
+    actual: 5,
+    supported: 4,
+  };
+  await assert.rejects(Tasks.open({file}), unsupported);
   // A second open must still fail if the first left the version intact.
   await assert.rejects(openTasks(file), unsupported);
 });
@@ -480,4 +486,46 @@ test('queries and change streams return frozen task snapshots', async () => {
     assert.ok(Object.isFrozen(event.task));
     assert.deepEqual({...event.task}, {...task});
   }
+});
+
+test('task errors expose scope, versions and recovery details', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  for (const type of [
+    TaskNotFoundError,
+    VersionConflictError,
+    UnsupportedSchemaError,
+    ExpiredRevisionError,
+  ]) {
+    assert.ok(type.prototype instanceof TaskError);
+  }
+  const view = tasks.global;
+  assert.throws(() => view.get(10), {
+    constructor: TaskNotFoundError,
+    name: 'TaskNotFoundError',
+    cwd: null,
+    id: 10,
+    message: 'No task a in this list',
+  });
+  const original = view.add('first');
+  const updated = view.edit(original, 'second');
+  const conflict = {
+    constructor: VersionConflictError,
+    name: 'VersionConflictError',
+    cwd: null,
+    id: original.id,
+    expected: original.version,
+    actual: updated.version,
+  };
+  assert.throws(() => view.remove(original.id, original.version), conflict);
+  assert.throws(() => view.edit(original, 'stale'), conflict);
+  assert.throws(() => view.move(original, tasks.current), conflict);
+  view.remove(updated.id);
+  assert.throws(() => view.edit(original, 'deleted'), {...conflict, actual: null});
+  tasks.prune(0);
+  assert.throws(() => view.changes(0), {
+    constructor: ExpiredRevisionError,
+    name: 'ExpiredRevisionError',
+    since: 0,
+    minimum: 3,
+  });
 });

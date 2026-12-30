@@ -1,9 +1,17 @@
 import * as sqlite from 'node:sqlite';
+import {
+  ExpiredRevisionError,
+  TaskNotFoundError,
+  UnsupportedSchemaError,
+  VersionConflictError,
+} from './errors.js';
 import {clean, insert, nextId, write} from './storage.js';
 import {mkdir, realpath, stat} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import envPaths from 'env-paths';
 import path from 'node:path';
+
+export * from './errors.js';
 
 // Earlier Node 26 releases and their typings use the original name.
 // eslint-disable-next-line n/no-unsupported-features/node-builtins -- fallback for early Node 26
@@ -155,11 +163,11 @@ export async function openTasks(
     if (version.get()?.user_version !== SCHEMA_VERSION) {
       write(db, () => {
         // Another process may have upgraded while we waited for the lock.
-        const current = version.get()?.user_version;
+        const current = version.get()?.user_version as number;
         if (current === 0 && !db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table'").get()) {
           initialize(db);
         } else if (current !== SCHEMA_VERSION) {
-          throw new Error(`Unsupported task database schema version: ${current}`);
+          throw new UnsupportedSchemaError(current, SCHEMA_VERSION);
         }
       });
     }
@@ -236,10 +244,13 @@ export function get(
 ): Task {
   const task = db.prepare('SELECT * FROM tasks WHERE cwd IS ? AND id = ?').get(cwd, id);
   if (!task) {
-    throw new Error(`No task ${id.toString(36)} in this list`);
+    throw new TaskNotFoundError(cwd, id);
   }
   if (expected !== undefined && task.version !== expected) {
-    throw new Error(`Version conflict for task ${id.toString(36)}`);
+    throw new VersionConflictError(
+      {cwd, id, version: expected},
+      task.version as string
+    );
   }
   return Object.freeze(task) as unknown as Task;
 }
@@ -293,7 +304,13 @@ export function edit(db: DB, task: Task, description: string): Task {
       WHERE uuid = ? AND version = ? AND cwd IS ? AND id = ?`)
       .run(text, task.uuid, task.version, task.cwd, task.id);
     if (!result.changes) {
-      throw new Error('Task changed during editing');
+      const row = db.prepare('SELECT version FROM tasks WHERE cwd IS ? AND id = ?')
+        .get(task.cwd, task.id);
+      throw new VersionConflictError(
+        task,
+        (row?.version as string | undefined) ?? null,
+        'Task changed during editing'
+      );
     }
     return get(db, task.cwd, task.id);
   });
@@ -357,7 +374,11 @@ export function move(db: DB, task: Task, target: string | null): Task {
   return write(db, () => {
     const current = get(db, task.cwd, task.id);
     if (current.uuid !== task.uuid || current.version !== task.version) {
-      throw new Error('Task changed before move');
+      throw new VersionConflictError(
+        task,
+        current.version,
+        'Task changed before move'
+      );
     }
     if (current.cwd === target) {
       return current;
@@ -408,18 +429,6 @@ export function revision(db: DB): number {
   // AUTOINCREMENT keeps the high-water mark even after a full prune.
   return db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'task_changes'")
     .get()?.seq as number ?? 0;
-}
-
-/** A consumer must rebuild its local state before resuming. */
-export class ExpiredRevisionError extends Error {
-  public readonly since: number;
-  public readonly minimum: number;
-
-  public constructor(since: number, minimum: number) {
-    super(`Revision ${since} expired (minimum ${minimum}). Resync with t watch --initial.`);
-    this.since = since;
-    this.minimum = minimum;
-  }
 }
 
 /**
