@@ -1,10 +1,10 @@
 function __cto_tasks_complete
     set -l tokens (commandline -opc)
-    argparse g/global C/directory= q/quiet j/json a/all l/long 0/null batch initial since= timeout= poll= author= if-version= ids h/help -- $tokens[2..-1]
+    argparse g/global C/directory= q/quiet j/json a/all l/long 0/null batch days= dry-run initial since= timeout= poll= author= if-version= ids h/help -- $tokens[2..-1]
     or return
 
     if not set -q argv[1]
-        printf '%s\n' add ls list show find count edit del done rm mv changes watch revision which completions
+        printf '%s\n' add ls list show find count edit del done rm mv changes watch prune revision which completions
         return
     end
 
@@ -56,3 +56,5 @@ complete -c t -n '__cto_tasks_command changes watch' -l since -x -d 'Start after
 complete -c t -n '__cto_tasks_command watch' -l initial -d 'Print current tasks first'
 complete -c t -n '__cto_tasks_command add edit del done rm mv' -l author -x -d 'Identify the writer'
 complete -c t -n '__cto_tasks_command add' -l batch -d 'Add a JSON array of tasks atomically'
+complete -c t -n '__cto_tasks_command prune' -l days -x -d 'Days of history to retain (default 30)'
+complete -c t -n '__cto_tasks_command prune' -l dry-run -d 'Only count eligible changes'

@@ -33,6 +33,7 @@ t done 0
 | `t find <query>` | Search descriptions with SQLite FTS5. |
 | `t changes [--since <revision>]` | Print recorded changes after a revision and exit. |
 | `t watch` | Print additions, edits and removals. Stop with Ctrl-C. |
+| `t prune [--days <days>] [--dry-run]` | Remove old changes across every list or preview the count. |
 | `t revision` | Print the latest database-wide change number. |
 | `t which` | Print the absolute SQLite database path without opening it. |
 | `t count` | Print the number of tasks. |
@@ -111,17 +112,41 @@ change. A move produces two revisions, one for each affected list.
 No-op edits and rolled-back transactions leave the revision unchanged.
 
 The change log retains task text, including earlier edits and removed
-tasks, indefinitely. Removing a task frees its ID immediately.
+tasks, until you prune it. Removing a task frees its ID immediately.
 
 The TypeScript API exposes `revision(db)` and `changes(db, cwd, since)`.
 The latter returns snapshots after the specified revision in ascending
 order. Pass a directory, `null` for global tasks or `undefined` for all lists.
 Keep using the per-task `version` token for conditional updates.
 
+## Pruning history
+
+`t prune --dry-run` prints how many changes are older than 30 days.
+Use `--days` to choose a whole number of 24-hour periods. For example,
+`t prune --days 90` removes older records and prints the number removed.
+`--days 0` clears all recorded changes. Pruning runs only on request.
+It applies to **every directory and the global list**.
+
+Pruning removes a contiguous prefix of history. It leaves current tasks,
+their versions, and the database revision intact. SQLite can reuse the
+space. The database file need not shrink.
+
+If a saved revision is older than the last removed revision, `changes`
+and `watch` exit with an error on stderr giving the minimum valid cursor.
+This also applies to a running watcher that falls behind. The API throws
+`ExpiredRevisionError` with `since` and `minimum` fields. A cursor equal to
+the minimum is valid because replay excludes the cursor itself.
+
+After expiration, discard your cached list and restart with
+`t watch -j --initial` in the same scope. Snapshot records preserve their
+original revisions, which can predate the retained log. For a durable
+checkpoint, capture `t revision` before starting the snapshot and replay
+from that number after a restart. Apply repeated updates by UUID.
+
 ## Changes and watch
 
 `t changes --since 42` prints each recorded change after revision 42 and
-exits. Omit `--since` to read the entire history. Both `changes` and
+exits. Omit `--since` to read all retained history. Both `changes` and
 `watch` use the same scope flags and output format.
 
 To resume synchronization, save the last successfully processed JSON

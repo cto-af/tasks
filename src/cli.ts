@@ -14,7 +14,7 @@ import {
   parseRevision,
   scope,
 } from './utils.js';
-import {type Task, type TaskChange, changes, count, databasePath, get, insert, list, move, openTasks, revision, watch, write} from './index.js';
+import {type Task, type TaskChange, changes, count, databasePath, get, insert, list, move, openTasks, prune, revision, watch, write} from './index.js';
 import type {Readable} from 'node:stream';
 import {edit} from './editor.js';
 import {once} from 'node:events';
@@ -178,11 +178,11 @@ export function createProgram(options: ProgramOptions = {}): Command {
   }
 
   changeCommand('changes')
-    .description('Print recorded changes since a revision (default 0)')
+    .description('Print retained changes after an optional revision')
     .action(async (opts: View & {since?: number}) => {
       const cwd = opts.all ? undefined : await scope(opts);
       using db = await openTasks();
-      for (const change of changes(db, cwd, opts.since ?? 0)) {
+      for (const change of changes(db, cwd, opts.since)) {
         if (!stdout.write(changeRecord(change, opts))) {
           await once(stdout, 'drain');
         }
@@ -233,6 +233,16 @@ export function createProgram(options: ProgramOptions = {}): Command {
       } finally {
         stdout.off('close', stop);
       }
+    });
+
+  program.command('prune')
+    .description('Remove old change history across all lists and print the count')
+    .option('--days <days>', 'days to retain (0 clears all history)', '30')
+    .option('--dry-run', 'count eligible changes without removing them')
+    .action(async (opts: {days: string; dryRun?: boolean}) => {
+      using db = await openTasks();
+      const days = /^\d+$/u.test(opts.days) ? Number(opts.days) : NaN;
+      printLine(String(prune(db, days, opts.dryRun)));
     });
 
   program.command('revision')

@@ -1,4 +1,4 @@
-import {changes, count, databasePath, get, insert, list, move, openTasks, revision, watch, write} from '@cto.af/tasks';
+import {ExpiredRevisionError, changes, count, databasePath, get, insert, list, move, openTasks, prune, revision, watch, write} from '@cto.af/tasks';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
 import {fixture} from './fixture.ts';
@@ -88,14 +88,14 @@ test('search index rolls back with tasks and handles reused IDs', async () => {
   assert.equal(list(db, null, 'replacement')[0]?.id, 0);
 });
 
-test('schema starts at three and newer versions are preserved', async t => {
+test('schema starts at four and newer versions are preserved', async t => {
   const {file} = await fixture(t);
   {
     using db = await openTasks(file);
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 3);
-    db.exec('PRAGMA user_version = 4');
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 4);
+    db.exec('PRAGMA user_version = 5');
   }
-  const unsupported = /Unsupported task database schema version: 4/u;
+  const unsupported = /Unsupported task database schema version: 5/u;
   await assert.rejects(openTasks(file), unsupported);
   // A second open must still fail if the first left the version intact.
   await assert.rejects(openTasks(file), unsupported);
@@ -287,4 +287,55 @@ test('insert falls back to a v4 UUID on Node without randomUUIDv7', () => {
   `], {encoding: 'utf8'});
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
+});
+
+test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000}, async t => {
+  const {file} = await fixture(t);
+  using db = await openTasks(file, 'alice');
+  write(db, () => {
+    insert(db, null, 'original');
+    insert(db, null, 'removed');
+  });
+  db.exec("UPDATE tasks SET description = 'edited' WHERE id = 0");
+  db.exec('DELETE FROM tasks WHERE id = 1');
+  const [last] = changes(db, null, 2);
+  assert.equal(prune(db, 0), 4);
+  assert.equal(prune(db, 0), 0);
+  assert.equal(revision(db), 4);
+  assert.deepEqual(changes(db, null), []);
+  assert.throws(() => changes(db, null, 3), {
+    constructor: ExpiredRevisionError,
+    since: 3,
+    minimum: 4,
+  });
+  const stream = watch(null, {file, initial: true, signal: t.signal, poll: 5});
+  assert.deepEqual((await stream.next()).value, {...last, action: 'ad'});
+  write(db, () => move(db, get(db, null, 0), '/other'));
+  assert.equal((await stream.next()).value.revision, 5);
+  await stream.return(undefined);
+  assert.equal(revision(db), 6);
+  assert.equal(prune(db, 0), 2);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM task_baseline').get()?.n, 1);
+  assert.equal(list(db, '/other', 'edited').length, 1);
+  const all = watch(undefined, {file, initial: true, signal: t.signal});
+  assert.equal((await all.next()).value.revision, 6);
+  await all.return(undefined);
+  db.exec('DELETE FROM tasks');
+  assert.equal(prune(db, 0), 1);
+  assert.deepEqual(db.prepare('SELECT * FROM task_baseline').all(), []);
+});
+
+test('watch reports history lost between polls', {timeout: 3000}, async t => {
+  const {file} = await fixture(t);
+  using db = await openTasks(file);
+  const stream = watch(null, {
+    file,
+    poll: 5,
+    signal: t.signal,
+    onReady() {
+      write(db, () => insert(db, null, 'missed'));
+      prune(db, 0);
+    },
+  });
+  await assert.rejects(stream.next(), ExpiredRevisionError);
 });

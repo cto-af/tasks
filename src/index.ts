@@ -26,7 +26,7 @@ export interface Task {
   description: string;
 }
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 // eslint-disable-next-line n/no-unsupported-features/node-builtins -- fallback for Node 26.0
 const newUUID = crypto.randomUUIDv7 ?? crypto.randomUUID;
 
@@ -75,6 +75,13 @@ function initialize(db: DB): void {
       uuid TEXT NOT NULL,
       version TEXT NOT NULL,
       author TEXT,
+      actor TEXT
+    ) STRICT;
+    CREATE TABLE task_baseline (
+      uuid TEXT PRIMARY KEY,
+      version TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      changed TEXT NOT NULL,
       actor TEXT
     ) STRICT;
     CREATE INDEX changes_by_scope ON task_changes(cwd, revision);
@@ -347,55 +354,139 @@ export interface TaskChange {
  * @returns The last revision, or zero for an empty history.
  */
 export function revision(db: DB): number {
-  return db.prepare('SELECT coalesce(max(revision), 0) AS rev FROM task_changes')
-    .get()?.rev as number;
+  // AUTOINCREMENT keeps the high-water mark even after a full prune.
+  return db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'task_changes'")
+    .get()?.seq as number ?? 0;
 }
 
-function readChanges(
-  db: DB,
-  cwd: string | null | undefined,
-  cursor: number,
-  initial: boolean
-): TaskChange[] {
-  const scope = cwd === undefined ? '' : 'AND cwd IS ?';
-  // The latest event per UUID in this scope determines membership at cursor.
-  const filter = initial ?
-    `revision IN (
-      SELECT max(revision) FROM task_changes
-      WHERE revision <= ? ${scope} GROUP BY uuid
-    ) AND action != 'rm'` :
-    `revision > ? ${scope}`;
-  const query = db.prepare(`
-    SELECT * FROM task_changes WHERE ${filter} ORDER BY revision
-  `);
-  const rows = query.all(...(cwd === undefined ? [cursor] : [cursor, cwd]));
-  return rows.map(({revision: rev, changed, action, actor, ...task}) => ({
-    revision: rev,
-    changed,
-    actor,
-    action: initial ? 'ad' : action,
-    task,
-  })) as unknown as TaskChange[];
+/** A consumer must rebuild its local state before resuming. */
+export class ExpiredRevisionError extends Error {
+  public readonly since: number;
+  public readonly minimum: number;
+
+  public constructor(since: number, minimum: number) {
+    super(`Revision ${since} expired (minimum ${minimum}). Resync with t watch --initial.`);
+    this.since = since;
+    this.minimum = minimum;
+  }
 }
 
 /**
- * Read task snapshots in revision order, including removed tasks.
+ * Prune the oldest contiguous history across every scope.
+ *
+ * @param db Open task database.
+ * @param days Retention in 24-hour periods. Zero removes all history.
+ * @param dryRun Only count eligible records.
+ * @returns Number of changes removed or eligible.
+ * @throws If the retention period is invalid.
+ */
+export function prune(db: DB, days = 30, dryRun = false): number {
+  if (!Number.isSafeInteger(days) || days < 0 || days > 365000) {
+    throw new RangeError('Expected 0 to 365000 retention days');
+  }
+  const cutoff = Temporal.Now.instant().subtract({hours: days * 24})
+    .toString({fractionalSecondDigits: 3});
+  return write(db, () => {
+    // Stop at the first retained event even if the system clock moved back.
+    const head = revision(db);
+    const through = days === 0 ?
+      head :
+      db.prepare(
+        'SELECT coalesce(min(revision) - 1, ?) AS last FROM task_changes WHERE changed >= ?'
+      ).get(head, cutoff)?.last as number;
+    if (dryRun) {
+      return db.prepare('SELECT count(*) AS n FROM task_changes WHERE revision <= ?')
+        .get(through)?.n as number;
+    }
+    // Preserve only the metadata needed to reconstruct live snapshots.
+    db.prepare(`
+      DELETE FROM task_baseline WHERE NOT EXISTS (
+        SELECT 1 FROM tasks WHERE tasks.uuid = task_baseline.uuid
+          AND tasks.version = task_baseline.version
+      )
+    `).run();
+    db.prepare(`
+      INSERT INTO task_baseline
+      SELECT uuid, version, revision, changed, actor
+      FROM task_changes JOIN tasks USING (uuid, version)
+      WHERE revision <= ? AND action != 'rm'
+    `).run(through);
+    return Number(db.prepare('DELETE FROM task_changes WHERE revision <= ?')
+      .run(through).changes);
+  });
+}
+
+function readBatch(
+  db: DB,
+  cwd: string | null | undefined,
+  since?: number,
+  initial = false
+): {head: number; events: TaskChange[]} {
+  if (since !== undefined && (!Number.isSafeInteger(since) || since < 0)) {
+    throw new RangeError('Invalid revision');
+  }
+  // Read the cursor bounds and events from one snapshot, even inside write().
+  db.exec('SAVEPOINT read_batch');
+  try {
+    const head = revision(db);
+    if (since !== undefined) {
+      const minimum = db.prepare(
+        'SELECT coalesce(min(revision) - 1, ?) AS minimum FROM task_changes'
+      ).get(head)?.minimum as number;
+      if (since < minimum) {
+        throw new ExpiredRevisionError(since, minimum);
+      }
+    }
+    const source = initial ?
+      `
+      SELECT revision, changed, actor, 'ad' AS action, tasks.*
+      FROM tasks JOIN (
+        SELECT * FROM task_baseline
+        UNION ALL
+        SELECT uuid, version, revision, changed, actor FROM task_changes WHERE action != 'rm'
+      ) USING (uuid, version)
+    ` :
+      'SELECT * FROM task_changes';
+    const query = db.prepare(`
+      ${source} WHERE revision > ? ${cwd === undefined ? '' : 'AND cwd IS ?'}
+      ORDER BY revision
+    `);
+    const cursor = since ?? 0;
+    const rows = query.all(...(cwd === undefined ? [cursor] : [cursor, cwd]));
+    const events = rows.map(({
+      revision: rev,
+      changed,
+      action,
+      actor,
+      ...task
+    }) => ({
+      revision: rev,
+      changed,
+      actor,
+      action,
+      task,
+    })) as unknown as TaskChange[];
+    return {head, events};
+  } finally {
+    db.exec('RELEASE read_batch');
+  }
+}
+
+/**
+ * Read retained snapshots after an optional exclusive revision.
  *
  * @param db Open task database.
  * @param cwd Directory or null for global tasks. Use undefined for all lists.
- * @param since Exclusive lower bound on revision numbers.
- * @returns Changes in the selected scope.
- * @throws If the revision is not a nonnegative safe integer.
+ * @param since Omit to read all retained changes.
+ * @returns Changes in revision order.
+ * @throws If the cursor is invalid or expired.
  */
 export function changes(
   db: DB,
   cwd: string | null | undefined,
-  since: number
+  since?: number
 ): TaskChange[] {
-  if (!Number.isSafeInteger(since) || since < 0) {
-    throw new RangeError('Invalid revision');
-  }
-  return readChanges(db, cwd, since, false);
+  return readBatch(db, cwd, since).events;
 }
 
 /**
@@ -415,21 +506,18 @@ export async function *watch(
   if (initial && since !== undefined) {
     throw new Error('Cannot combine initial and since');
   }
-  let cursor = since ?? revision(db);
-  let batch: TaskChange[] = [];
-  if (initial) {
-    batch = readChanges(db, cwd, cursor, true);
-  } else if (since !== undefined) {
-    batch = changes(db, cwd, since);
-  }
+  let batch = initial || since !== undefined ?
+    readBatch(db, cwd, since, initial) :
+    {head: revision(db), events: []};
+  let cursor = since ?? batch.head;
   onReady?.();
   while (!signal?.aborted) {
-    for (const change of batch) {
+    // Advance even when all the changes belong to other directories.
+    cursor = Math.max(cursor, batch.head);
+    for (const change of batch.events) {
       if (signal?.aborted) {
         return;
       }
-      // A scoped snapshot can end before the database-wide cursor.
-      cursor = Math.max(cursor, change.revision);
       yield change;
     }
     try {
@@ -441,6 +529,6 @@ export async function *watch(
       throw error;
     }
     // Materialize each batch before yielding so slow readers hold no lock.
-    batch = changes(db, cwd, cursor);
+    batch = readBatch(db, cwd, cursor);
   }
 }

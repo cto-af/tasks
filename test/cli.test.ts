@@ -670,3 +670,25 @@ test('CLI reports a non-Error rejection from stdin without writing a task', asyn
   assert.match(result.stderr, /input interrupted/u);
   assert.equal(await run(['count']), '0');
 });
+
+test('prune previews all scopes and rejects expired cursors', {timeout: 3000}, async t => {
+  await fixture(t);
+  await run(['add', '-g', 'old']);
+  await run(['add', 'current']);
+  using db = await openTasks();
+  db.exec("UPDATE task_changes SET changed = '2000-01-01T00:00:00.000Z' WHERE revision = 1");
+  for (const value of ['-1', '0.5', 'x', '9999999999']) {
+    await assert.rejects(run(['prune', '--days', value]), /retention days/u);
+  }
+  assert.equal(await run(['prune', '--dry-run']), '1');
+  assert.equal(await run(['prune', '--days', '0', '--dry-run']), '2');
+  assert.equal(await run(['prune', '--days', '7']), '1');
+  assert.equal(await run(['prune']), '0');
+  assert.equal(await run(['changes', '-a']), ' 0  ad  current');
+  assert.equal(await run(['changes', '--since', '1']), ' 0  ad  current');
+  for (const command of ['changes', 'watch']) {
+    await assert.rejects(run([command, '--since', '0']), /expired \(minimum 1\). Resync with t watch --initial/u);
+  }
+  assert.equal(await run(['watch', '-g', '--initial', '--timeout', '100']), ' 0  ad  old');
+  assert.equal(await run(['count', '-a']), '2');
+});
