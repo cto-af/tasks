@@ -13,7 +13,7 @@ Respect explicit instructions to skip task creation.
 Use the `t` CLI from `@cto.af/tasks`. If `t` is missing, show this error
 and continue any unrelated work.
 
-> Required command `t` was not found. With Node.js 26 or later, install it
+> Required command `t` was not found. With Node.js 26.1.0 or later, install it
 > globally by running `npm install -g @cto.af/tasks`.
 
 Use the **project’s top-level directory** for all task operations unless

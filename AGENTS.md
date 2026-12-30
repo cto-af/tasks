@@ -1,6 +1,6 @@
 # @cto.af/tasks
 
-Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) for the CLI,
+Node.js 26.1.0+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) for the CLI,
 `src/index.ts` for `Tasks`, pruning and public types, and `src/tasklist.ts`
 for single-list operations. `src/storage.ts` owns SQLite connection
 setup, schema and shared helpers.

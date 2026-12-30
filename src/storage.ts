@@ -1,10 +1,10 @@
-import * as crypto from 'node:crypto';
 import * as sqlite from 'node:sqlite';
 import type {Task, TasksOptions} from './index.js';
 import {UnsupportedSchemaError} from './errors.js';
 import envPaths from 'env-paths';
 import {mkdir} from 'node:fs/promises';
 import path from 'node:path';
+import {randomUUIDv7} from 'node:crypto';
 
 // Earlier Node 26 releases and their typings use the original name.
 // eslint-disable-next-line n/no-unsupported-features/node-builtins -- fallback for early Node 26
@@ -216,9 +216,6 @@ export function revision(db: DB): number {
     .get()?.seq as number ?? 0;
 }
 
-// eslint-disable-next-line n/no-unsupported-features/node-builtins -- fallback for Node 26.0
-const newUUID = crypto.randomUUIDv7 ?? crypto.randomUUID;
-
 /**
  * Remove trailing line breaks from a task description.
  *
@@ -273,6 +270,6 @@ export function insert(
   const id = nextId(db, cwd);
   db.prepare(`INSERT INTO tasks (id, cwd, created, description, uuid, author)
     VALUES (?, ?, ?, ?, ?, task_actor())`)
-    .run(id, cwd, created, description, newUUID());
+    .run(id, cwd, created, description, randomUUIDv7());
   return id;
 }

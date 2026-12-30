@@ -57,7 +57,7 @@
   },
   "packageManager": "pnpm@12.31.0",
   "engines": {
-    "node": ">=26"
+    "node": ">=26.1.0"
   },
   "dependencies": {
     "@cto.af/linewrap": "^5.0.2",

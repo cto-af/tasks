@@ -1,7 +1,7 @@
 # @cto.af/tasks
 
 `t` keeps a task list for each working directory and a global list for the
-current user. Requires Node.js 26 or newer.
+current user. Requires Node.js 26.1.0 or newer.
 
 ## Agent skill
 

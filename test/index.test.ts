@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
 import {fixture} from './fixture.ts';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {test} from 'node:test';
 
 test('only scoped views expose task operations', async () => {
@@ -112,18 +111,10 @@ test('aborting during replay stops before the next buffered change', async t => 
   assert.equal((await stream.next()).done, true);
 });
 
-test('insert falls back to a v4 UUID on Node without randomUUIDv7', () => {
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    import crypto from 'node:crypto';
-    import {syncBuiltinESMExports} from 'node:module';
-    crypto.randomUUIDv7 = undefined;
-    syncBuiltinESMExports();
-    const {Tasks} = await import('@cto.af/tasks');
-    using tasks = await Tasks.open({file: ':memory:'});
-    process.stdout.write(tasks.global.add('fallback').uuid);
-  `], {encoding: 'utf8'});
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
+test('new tasks receive UUIDv7 identifiers', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  const {uuid} = tasks.current.add('example');
+  assert.match(uuid, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
 });
 
 test('watch reports history lost between polls', {timeout: 3000}, async t => {
