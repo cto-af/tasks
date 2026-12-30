@@ -41,7 +41,9 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
   database separately when the schema changes.
 - SQLite triggers append task snapshots to `task_changes` in the same
   transaction as each mutation. Revisions are database-wide. A move
-  records `rm` then `ad`. Watch reads changes in revision order.
+  records `rm` then `ad`. Changes and watch use exclusive
+  `--since` cursors. Watch `--initial` emits current tasks as additions at
+  their latest revisions before following changes after the snapshot.
 - UUIDs survive edits and moves. Use the opaque `version` from a task's
   JSON with `--if-version` when acting on a previously observed task.
 

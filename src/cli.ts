@@ -10,9 +10,10 @@ import {
   localTime,
   milliseconds,
   parseId,
+  parseRevision,
   scope,
 } from './utils.js';
-import {type Task, type TaskChange, count, databasePath, get, insert, list, move, openTasks, revision, watch, write} from './index.js';
+import {type Task, type TaskChange, changes, count, databasePath, get, insert, list, move, openTasks, revision, watch, write} from './index.js';
 import type {Readable} from 'node:stream';
 import {edit} from './editor.js';
 import {once} from 'node:events';
@@ -143,7 +144,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     display(list(db, cwd, search), opts);
   }
 
-  function watchRecord(change: TaskChange, opts: View): string {
+  function changeRecord(change: TaskChange, opts: View): string {
     const {action, task} = change;
     const id = task.id.toString(36);
     const end = opts.null ? '\0' : '\n';
@@ -169,15 +170,38 @@ export function createProgram(options: ProgramOptions = {}): Command {
     return fields.join('  ') + end;
   }
 
-  taskCommand('watch')
+  function changeCommand(name: string): Command {
+    return taskCommand(name)
+      .addOption(allOption)
+      .addOption(longOption)
+      .addOption(jsonOption)
+      .option('-0, --null', 'terminate records with a NUL byte')
+      .option('--since <revision>', 'start after this revision', parseRevision);
+  }
+
+  changeCommand('changes')
+    .description('Print recorded changes since a revision (default 0)')
+    .action(async (opts: View & {since?: number}) => {
+      const cwd = opts.all ? undefined : await scope(opts);
+      using db = await openTasks();
+      for (const change of changes(db, cwd, opts.since ?? 0)) {
+        if (!stdout.write(changeRecord(change, opts))) {
+          await once(stdout, 'drain');
+        }
+      }
+    });
+
+  changeCommand('watch')
     .description('Print task additions, edits and removals')
-    .addOption(allOption)
-    .addOption(longOption)
-    .addOption(jsonOption)
-    .option('-0, --null', 'terminate records with a NUL byte')
+    .addOption(new Option('--initial', 'print current tasks first').conflicts('since'))
     .option('--poll <ms>', 'check for changes every N milliseconds', value => milliseconds(value, 1), 500)
     .option('--timeout <ms>', 'stop watching after this many milliseconds', value => milliseconds(value, 0))
-    .action(async (opts: View & {poll: number; timeout?: number}) => {
+    .action(async (opts: View & {
+      poll: number;
+      timeout?: number;
+      initial?: boolean;
+      since?: number;
+    }) => {
       const cwd = opts.all ? undefined : await scope(opts);
       if (stdout.destroyed) {
         return;
@@ -194,13 +218,13 @@ export function createProgram(options: ProgramOptions = {}): Command {
       const stop = (): void => closed.abort();
       stdout.once('close', stop);
       try {
-        const changes = watch(cwd, {
-          poll: opts.poll,
+        const stream = watch(cwd, {
+          ...opts,
           signal,
           onReady: () => options.onWatchReady?.(),
         });
-        for await (const change of changes) {
-          if (!stdout.write(watchRecord(change, opts))) {
+        for await (const change of stream) {
+          if (!stdout.write(changeRecord(change, opts))) {
             await once(stdout, 'drain', {signal});
           }
         }

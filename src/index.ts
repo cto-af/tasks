@@ -294,6 +294,12 @@ export function move(db: DB, task: Task, target: string): number {
 }
 
 export interface WatchOptions {
+  /** Emit current tasks as additions before following changes. */
+  initial?: boolean;
+
+  /** Replay changes after this revision before following live updates. */
+  since?: number;
+
   /** Database file. Defaults to the configured task database. */
   file?: string;
 
@@ -325,6 +331,32 @@ export function revision(db: DB): number {
     .get()?.rev as number;
 }
 
+function readChanges(
+  db: DB,
+  cwd: string | null | undefined,
+  cursor: number,
+  initial: boolean
+): TaskChange[] {
+  const scope = cwd === undefined ? '' : 'AND cwd IS ?';
+  // The latest event per UUID in this scope determines membership at cursor.
+  const filter = initial ?
+    `revision IN (
+      SELECT max(revision) FROM task_changes
+      WHERE revision <= ? ${scope} GROUP BY uuid
+    ) AND action != 'rm'` :
+    `revision > ? ${scope}`;
+  const query = db.prepare(`
+    SELECT * FROM task_changes WHERE ${filter} ORDER BY revision
+  `);
+  const rows = query.all(...(cwd === undefined ? [cursor] : [cursor, cwd]));
+  return rows.map(({revision: rev, changed, action, ...task}) => ({
+    revision: rev,
+    changed,
+    action: initial ? 'ad' : action,
+    task,
+  })) as unknown as TaskChange[];
+}
+
 /**
  * Read task snapshots in revision order, including removed tasks.
  *
@@ -342,22 +374,11 @@ export function changes(
   if (!Number.isSafeInteger(since) || since < 0) {
     throw new RangeError('Invalid revision');
   }
-  const query = db.prepare(`
-    SELECT * FROM task_changes WHERE revision > ?
-      ${cwd === undefined ? '' : 'AND cwd IS ?'}
-    ORDER BY revision
-  `);
-  const rows = query.all(...(cwd === undefined ? [since] : [since, cwd]));
-  return rows.map(({revision: rev, changed, action, ...task}) => ({
-    revision: rev,
-    changed,
-    action,
-    task,
-  })) as unknown as TaskChange[];
+  return readChanges(db, cwd, since, false);
 }
 
 /**
- * Watch changes committed after the initial revision on a dedicated connection.
+ * Replay a snapshot or changes if requested, then follow new revisions.
  *
  * @param cwd Directory or null for global tasks. Use undefined for all lists.
  * @param options Database, polling and cancellation settings.
@@ -369,9 +390,27 @@ export async function *watch(
 ): AsyncGenerator<TaskChange> {
   const {file, poll = 500, signal, onReady} = options;
   using db = await openTasks(file);
-  let cursor = revision(db);
+  const {initial, since} = options;
+  if (initial && since !== undefined) {
+    throw new Error('Cannot combine initial and since');
+  }
+  let cursor = since ?? revision(db);
+  let batch: TaskChange[] = [];
+  if (initial) {
+    batch = readChanges(db, cwd, cursor, true);
+  } else if (since !== undefined) {
+    batch = changes(db, cwd, since);
+  }
   onReady?.();
   while (!signal?.aborted) {
+    for (const change of batch) {
+      if (signal?.aborted) {
+        return;
+      }
+      // A scoped snapshot can end before the database-wide cursor.
+      cursor = Math.max(cursor, change.revision);
+      yield change;
+    }
     try {
       await delay(poll, undefined, {signal});
     } catch (error) {
@@ -381,12 +420,6 @@ export async function *watch(
       throw error;
     }
     // Materialize each batch before yielding so slow readers hold no lock.
-    for (const change of changes(db, cwd, cursor)) {
-      if (signal?.aborted) {
-        return;
-      }
-      cursor = change.revision;
-      yield change;
-    }
+    batch = changes(db, cwd, cursor);
   }
 }

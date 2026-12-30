@@ -30,6 +30,7 @@ t done 0
 | `t edit <id> [description]` | Replace the text or open `$EDITOR` (fallbacks are `$VISUAL` and `vi`). |
 | `t del <id>...`, `t done <id>...`, `t rm <id>...` | Remove tasks from the active list. If any ID is missing, keep them all. |
 | `t find <query>` | Search descriptions with SQLite FTS5. |
+| `t changes [--since <revision>]` | Print recorded changes after a revision and exit. |
 | `t watch` | Print additions, edits and removals. Stop with Ctrl-C. |
 | `t revision` | Print the latest database-wide change number. |
 | `t which` | Print the absolute SQLite database path without opening it. |
@@ -48,7 +49,7 @@ priority or age information. Deleted tasks remain in the change log.
 
 ## Conditional changes
 
-Task JSON from `show`, `list`, `find` and `watch` includes an immutable
+Task JSON from `show`, `list`, `find`, `changes` and `watch` includes an immutable
 `uuid` and an opaque `version`. The UUID stays with the task across moves.
 The version changes when the description, directory or short ID changes.
 
@@ -82,7 +83,21 @@ The latter returns snapshots after the specified revision in ascending
 order. Pass a directory, `null` for global tasks or `undefined` for all lists.
 Keep using the per-task `version` token for conditional updates.
 
-## Watch
+## Changes and watch
+
+`t changes --since 42` prints each recorded change after revision 42 and
+exits. Omit `--since` to read the entire history. Both `changes` and
+`watch` use the same scope flags and output format.
+
+To resume synchronization, save the last successfully processed JSON
+`revision` for your scope. Run `t watch -j --since 42` to replay missed
+changes immediately and keep listening. The saved revision is excluded.
+
+For a fresh local copy, `t watch -j --initial` first emits one `ad` per
+current task in order of its latest revision, then follows new changes.
+The snapshot uses each task's latest change time and revision. An empty
+list emits nothing until a task is added. Choose either `--initial` or
+`--since`.
 
 `t watch` skips the initial list and reports changes in the
 current directory. Use `-g` for global tasks, `-C` for another directory or
@@ -142,12 +157,12 @@ Terminal output highlights IDs and scopes and dims timestamps. Set
 
 - `-g, --global` selects the global list from any directory.
 - `-C, --directory <path>` selects a different working directory.
-- `-a, --all` includes every list for list, find, count and watch. Choose only one
+- `-a, --all` includes every list for list, find, count, changes and watch. Choose only one
   of these three scope options.
-- `-l, --long` shows creation times and full descriptions for list, find and watch.
+- `-l, --long` shows creation times and full descriptions for list, find, changes and watch.
   The compact view marks multiline tasks with an ellipsis.
 - `-j, --json` prints full task objects for list, find and show. Global
-  tasks have a null `cwd`. Watch prints one object per change. Which prints
+  tasks have a null `cwd`. Changes and watch print one object per change. Which prints
   a JSON path. Add, move and edit without an ID print a JSON string ID.
 - `-q, --quiet` suppresses the ID from add, move and edit without an ID.
 - `t ls --ids` prints one ID per line.

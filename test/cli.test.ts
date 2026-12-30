@@ -511,3 +511,29 @@ test('revision tracks all scopes and watch preserves changes within a poll', asy
   ]);
   assert.match(events[0].changed, /\+05:45$/u);
 });
+
+test('changes and watch resume after an exclusive revision', async t => {
+  await fixture(t);
+  await run(['add', 'first']);
+  await run(['add', '-g', 'global']);
+  await run(['edit', '0', 'updated']);
+  await run(['add', 'gone']);
+  await run(['rm', '1']);
+  assert.equal(await run(['changes', '-g']), ' 0  ad  global');
+  assert.equal(await run(['changes', '--since', '5']), '');
+  const args = ['-j0', '--since', '1'];
+  const history = await run(['changes', ...args]);
+  assert.deepEqual(history.split('\0').slice(0, -1)
+    .map(line => {
+      const {revision, action} = JSON.parse(line);
+      return [revision, action];
+    }), [[3, 'ed'], [4, 'ad'], [5, 'rm']]);
+  const watch = ['watch', '--timeout', '100', '--poll', '1000'];
+  assert.equal(await run([...watch, ...args]), history);
+  assert.equal(await run([...watch, '--initial']), ' 0  ad  updated');
+  assert.equal(await run([...watch, '--initial', '-a']), ' 0  ad  global\n 0  ad  updated');
+  await assert.rejects(run([...watch, '--initial', '--since', '0']), /cannot be used/u);
+  for (const value of ['-1', '1.5', '1e3', '9007199254740992']) {
+    await assert.rejects(run(['changes', '--since', value]), /revision/u);
+  }
+});

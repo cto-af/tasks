@@ -213,3 +213,32 @@ test('rolled-back writes leave no revisions or task snapshots', async () => {
   assert.equal(changes(db, undefined, 0).length, 1);
   assert.equal(get(db, null, 0).description, 'original');
 });
+
+test('watch follows writes during snapshot and replay without gaps', {timeout: 3000}, async t => {
+  const {file} = await fixture(t);
+  using db = await openTasks(file);
+  await assert.rejects(watch(null, {file, initial: true, since: 0}).next(), /Cannot combine/u);
+  for (const initial of [true, false]) {
+    const start = revision(db);
+    const options = initial ? {initial} : {since: start};
+    write(db, () => insert(db, null, 'before'));
+    const stream = watch(null, {
+      ...options,
+      file,
+      poll: 5,
+      signal: t.signal,
+      onReady() {
+        db.exec("UPDATE tasks SET description = 'after'");
+      },
+    });
+    const events = [];
+    for await (const {revision: rev, task} of stream) {
+      events.push([rev, task.description]);
+      if (task.description === 'after') {
+        break;
+      }
+    }
+    assert.deepEqual(events, [[start + 1, 'before'], [start + 2, 'after']]);
+    db.exec('DELETE FROM tasks');
+  }
+});

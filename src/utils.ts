@@ -124,3 +124,18 @@ export function milliseconds(value: string, min: number): number {
   }
   return ms;
 }
+
+/**
+ * Parse a decimal change log cursor.
+ *
+ * @param value Command line argument.
+ * @returns A nonnegative safe integer.
+ * @throws If the revision is invalid.
+ */
+export function parseRevision(value: string): number {
+  const rev = Number(value);
+  if (!/^\d+$/u.test(value) || !Number.isSafeInteger(rev)) {
+    throw new InvalidArgumentError('Expected a nonnegative integer revision.');
+  }
+  return rev;
+}
