@@ -16,7 +16,7 @@ const dense = path.resolve('dense');
 const gap = path.resolve('gap');
 
 for (const size of [10, 1000]) {
-  const db = await openTasks(':memory:', 'benchmark');
+  const db = await openTasks({file: ':memory:', author: 'benchmark'});
   after(() => db.close());
 
   // Seed equal-sized lists without measuring setup or repeated ID scans.
@@ -77,12 +77,12 @@ for (const size of [10, 1000]) {
   assert.equal(head, 3 * size);
   assert.equal(await snapshot(), size);
   assert.equal(get(db, dense, 0).author, 'benchmark');
-  assert.equal(changes(db, dense, head).length, 0);
-  assert.equal(changes(db, dense, head - 3).length, 1);
-  assert.equal(changes(db, undefined, 0).length, head);
+  assert.equal(changes(db, dense, {since: head}).length, 0);
+  assert.equal(changes(db, dense, {since: head - 3}).length, 1);
+  assert.equal(changes(db, undefined, {since: 0}).length, head);
   assert.notEqual(edit(), edit());
   assert.equal(roundTrip(), 0);
-  assert.deepEqual(changes(db, undefined, head).map(e => e.action), [
+  assert.deepEqual(changes(db, undefined, {since: head}).map(e => e.action), [
     'ed',
     'ed',
     'rm',
@@ -102,13 +102,13 @@ for (const size of [10, 1000]) {
   assert.equal(list(db, undefined).length, 3 * size);
 
   const search = `"Task ${size - 1}"`;
-  assert.equal(list(db, dense, search).length, 1);
-  assert.equal(list(db, undefined, search).length, 3);
+  assert.equal(list(db, dense, {search}).length, 1);
+  assert.equal(list(db, undefined, {search}).length, 3);
 
   const iterations = 20000 / size;
   measure(`get by ID / ${size}`, () => get(db, dense, size - 1), 2000);
-  measure(`find directory / ${size}`, () => list(db, dense, search), 500);
-  measure(`find all / ${3 * size}`, () => list(db, undefined, search), 500);
+  measure(`find directory / ${size}`, () => list(db, dense, {search}), 500);
+  measure(`find all / ${3 * size}`, () => list(db, undefined, {search}), 500);
   measure(`count directory / ${size}`, () => count(db, dense), 1000);
   measure(`count global / ${size}`, () => count(db, null), 1000);
   measure(`count all / ${3 * size}`, () => count(db, undefined), 2000);
@@ -116,10 +116,10 @@ for (const size of [10, 1000]) {
   measure(`list global / ${size}`, () => list(db, null), iterations);
   measure(`list all / ${3 * size}`, () => list(db, undefined), iterations);
   measure(`revision / ${head}`, () => revision(db), 2000);
-  measure(`idle poll / ${size}`, () => changes(db, dense, head), 1000);
-  measure(`resume one / ${size}`, () => changes(db, dense, head - 3), 1000);
-  measure(`replay directory / ${size}`, () => changes(db, dense, 0), iterations);
-  measure(`replay all / ${head}`, () => changes(db, undefined, 0), iterations);
+  measure(`idle poll / ${size}`, () => changes(db, dense, {since: head}), 1000);
+  measure(`resume one / ${size}`, () => changes(db, dense, {since: head - 3}), 1000);
+  measure(`replay directory / ${size}`, () => changes(db, dense, {since: 0}), iterations);
+  measure(`replay all / ${head}`, () => changes(db, undefined, {since: 0}), iterations);
   bench(`watch initial / ${size}`, async b => {
     const runs = size === 10 ? 20 : 5;
     b.start();

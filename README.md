@@ -149,19 +149,19 @@ const project = tasks.current;
 const task = project.add('Review the parser');
 const updated = project.edit(task, 'Review the parser and lexer');
 const moved = project.move(updated, tasks.global);
-tasks.global.remove(moved.id, moved.version);
+tasks.global.remove(moved.id, {ifVersion: moved.version});
 ```
 
 - `tasks.current` captures the working directory when you call `Tasks.open()`.
   `await tasks.directory(path)` resolves an existing directory relative to
   that starting directory. `tasks.global` selects the global list.
 - `tasks.all` is a read-only view across lists. Every view supports
-  `count()`, `list()`, `find(query)`, `changes(since)` and `watch(options)`.
+  `count()`, `list()`, `find(query)`, `changes({since})` and `watch(options)`.
   Use `tasks.revision()` and `tasks.prune()` for database-wide operations.
 - A single `TaskList` also supports `get(id)`, `add(text)`, `edit(task, text)`,
-  `move(task, destination)` and `remove(id, expectedVersion)`. Edits and moves
+  `move(task, destination)` and `remove(id, {ifVersion})`. Edits and moves
   check the original task's identity and version. Move between lists on the
-  same instance. The version argument for removal is optional.
+  same instance. Both `get` and `remove` accept an optional `{ifVersion}` guard.
 - `addMany(texts)` and `removeMany(ids)` are atomic and return tasks in input
   order. Removals return the task state immediately before deletion.
 
@@ -169,6 +169,12 @@ All views and watchers share one connection, including when you pass
 `{file: ':memory:'}`. Leaving the `using` block or calling `tasks.close()`
 stops watchers and closes the connection. The lower-level functions that
 accept a database from `openTasks()` remain available.
+
+Pass optional settings by name. For example, `tasks.prune({dryRun: true})`
+previews pruning with the default retention period. Both `Tasks.open()`
+and `openTasks()` accept `{file, author}`. With the lower-level API, use
+`list(db, cwd, {search})` for full-text search and
+`prune(db, {days: 90, dryRun: true})` to preview a 90-day retention period.
 
 ### Handling errors
 
@@ -195,7 +201,7 @@ No-op edits and rolled-back transactions leave the revision unchanged.
 The change log retains task text, including earlier edits and removed
 tasks, until you prune it. Removing a task frees its ID immediately.
 
-The TypeScript API exposes `revision(db)` and `changes(db, cwd, since)`.
+The TypeScript API exposes `revision(db)` and `changes(db, cwd, {since})`.
 The latter returns snapshots after the specified revision in ascending
 order. Pass a directory, `null` for global tasks or `undefined` for all lists.
 Keep using the per-task `version` token for conditional updates.

@@ -110,7 +110,7 @@ test('stdin, local timestamps, editing and moving', async t => {
 
 test('base36 IDs accept uppercase input and reuse lowercase IDs', async t => {
   const {file} = await fixture(t);
-  using db = await openTasks(file);
+  using db = await openTasks({file});
   write(db, () => {
     for (let i = 0; i < 36; i++) {
       insert(db, null, String(i));
@@ -205,7 +205,7 @@ test('compact and ID-only lists skip timestamp conversion', async t => {
 test('stored UTC timestamps use the local offset at each instant', async t => {
   const {file, setEnv} = await fixture(t);
   setEnv('TZ', 'America/Denver');
-  using db = await openTasks(file, 'alice');
+  using db = await openTasks({file, author: 'alice'});
   write(db, () => {
     insert(db, null, 'after', '2026-03-08T09:00:00.000Z');
     insert(db, null, 'before', '2026-03-08T08:59:59.999Z');

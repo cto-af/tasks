@@ -142,18 +142,59 @@ function initialize(db: DB): void {
   `);
 }
 
+export interface TasksOptions {
+  /** SQLite filename. Defaults to databasePath(). */
+  file?: string;
+
+  /** Writer for this connection. Defaults to T_AUTHOR or USER. */
+  author?: string;
+}
+
+export interface ListOptions {
+  /** SQLite FTS5 expression matching descriptions. */
+  search?: string;
+}
+
+export interface VersionOptions {
+  /** Require this version before reading or removing a task. */
+  ifVersion?: string;
+}
+
+export interface ChangesOptions {
+  /** Exclusive revision cursor. Omit to read all retained history. */
+  since?: number;
+}
+
+export interface PruneOptions {
+  /** Retention in 24-hour periods. Defaults to 30. Zero removes all history. */
+  days?: number;
+
+  /** Only count eligible records. Defaults to false. */
+  dryRun?: boolean;
+}
+
+// Reject old positional arguments before silently ignoring a guard or dry run.
+function checkOptions(options: object, extra = false): void {
+  if (extra || !options || typeof options !== 'object' || Array.isArray(options)) {
+    throw new TypeError('Expected a named options object');
+  }
+}
+
 /**
  * Open or initialize the task database.
  *
- * @param file Database path.
- * @param author Writer for this connection. Defaults to T_AUTHOR or USER.
+ * @param options Database path and writer identity.
  * @returns An open SQLite connection.
  * @throws If the schema version is unsupported.
  */
 export async function openTasks(
-  file = databasePath(),
-  author = process.env.T_AUTHOR || process.env.USER
+  options: TasksOptions = {}
 ): Promise<sqlite.DatabaseSync> {
+  checkOptions(options, arguments.length > 1);
+  const {
+    file = databasePath(),
+    author = process.env.T_AUTHOR || process.env.USER,
+  } = options;
   await mkdir(path.dirname(file), {recursive: true});
   const db = new Database(file, {timeout: 5000});
   try {
@@ -198,14 +239,16 @@ export function count(db: DB, cwd: string | null | undefined): number {
  *
  * @param db Open task database.
  * @param cwd Directory or null for global tasks. Use undefined for all lists.
- * @param search Optional SQLite FTS5 expression matching descriptions.
+ * @param options Optional full-text search filter.
  * @returns Matching tasks.
  */
 export function list(
   db: DB,
   cwd: string | null | undefined,
-  search?: string
+  options: ListOptions = {}
 ): Task[] {
+  checkOptions(options);
+  const {search} = options;
   const params: (string | null)[] = [];
   let from = 'tasks';
   if (search !== undefined) {
@@ -232,7 +275,7 @@ export function list(
  * @param db Open task database.
  * @param cwd Directory or null for global tasks.
  * @param id Numeric task ID.
- * @param expected Optional version required by the caller.
+ * @param options Optional version guard.
  * @returns The matching task.
  * @throws For an unknown ID or stale version.
  */
@@ -240,8 +283,10 @@ export function get(
   db: DB,
   cwd: string | null,
   id: number,
-  expected?: string
+  options: VersionOptions = {}
 ): Task {
+  checkOptions(options);
+  const {ifVersion: expected} = options;
   const task = db.prepare('SELECT * FROM tasks WHERE cwd IS ? AND id = ?').get(cwd, id);
   if (!task) {
     throw new TaskNotFoundError(cwd, id);
@@ -309,7 +354,7 @@ export function edit(db: DB, task: Task, description: string): Task {
       throw new VersionConflictError(
         task,
         (row?.version as string | undefined) ?? null,
-        'Task changed during editing'
+        {message: 'Task changed during editing'}
       );
     }
     return get(db, task.cwd, task.id);
@@ -322,17 +367,17 @@ export function edit(db: DB, task: Task, description: string): Task {
  * @param db Open task database.
  * @param cwd Directory or null for global tasks.
  * @param id Numeric task ID.
- * @param expected Version required by the caller.
+ * @param options Optional version guard.
  * @returns The task immediately before deletion.
  */
 export function remove(
   db: DB,
   cwd: string | null,
   id: number,
-  expected?: string
+  options: VersionOptions = {}
 ): Task {
   return write(db, () => {
-    const task = get(db, cwd, id, expected);
+    const task = get(db, cwd, id, options);
     db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?').run(cwd, id);
     return task;
   });
@@ -377,7 +422,7 @@ export function move(db: DB, task: Task, target: string | null): Task {
       throw new VersionConflictError(
         task,
         current.version,
-        'Task changed before move'
+        {message: 'Task changed before move'}
       );
     }
     if (current.cwd === target) {
@@ -390,12 +435,9 @@ export function move(db: DB, task: Task, target: string | null): Task {
   });
 }
 
-export interface WatchOptions {
+export interface WatchOptions extends ChangesOptions {
   /** Emit current tasks as additions before following changes. */
   initial?: boolean;
-
-  /** Replay changes after this revision before following live updates. */
-  since?: number;
 
   /** Database file. Defaults to the configured task database. */
   file?: string;
@@ -435,12 +477,13 @@ export function revision(db: DB): number {
  * Prune the oldest contiguous history across every scope.
  *
  * @param db Open task database.
- * @param days Retention in 24-hour periods. Zero removes all history.
- * @param dryRun Only count eligible records.
+ * @param options Retention period and preview mode.
  * @returns Number of changes removed or eligible.
  * @throws If the retention period is invalid.
  */
-export function prune(db: DB, days = 30, dryRun = false): number {
+export function prune(db: DB, options: PruneOptions = {}): number {
+  checkOptions(options, arguments.length > 2);
+  const {days = 30, dryRun = false} = options;
   if (!Number.isSafeInteger(days) || days < 0 || days > 365000) {
     throw new RangeError('Expected 0 to 365000 retention days');
   }
@@ -537,16 +580,17 @@ function readBatch(
  *
  * @param db Open task database.
  * @param cwd Directory or null for global tasks. Use undefined for all lists.
- * @param since Omit to read all retained changes.
+ * @param options Optional exclusive revision cursor.
  * @returns Changes in revision order.
  * @throws If the cursor is invalid or expired.
  */
 export function changes(
   db: DB,
   cwd: string | null | undefined,
-  since?: number
+  options: ChangesOptions = {}
 ): TaskChange[] {
-  return readBatch(db, cwd, since).events;
+  checkOptions(options);
+  return readBatch(db, cwd, options.since).events;
 }
 
 async function *follow(
@@ -596,16 +640,8 @@ export async function *watch(
   cwd: string | null | undefined,
   options: WatchOptions = {}
 ): AsyncGenerator<TaskChange> {
-  using db = await openTasks(options.file);
+  using db = await openTasks(options);
   yield *follow(db, cwd, options);
-}
-
-export interface TasksOptions {
-  /** SQLite filename. Defaults to databasePath(). */
-  file?: string;
-
-  /** Writer for this connection. Defaults to T_AUTHOR or USER. */
-  author?: string;
 }
 
 export type ListWatchOptions = Omit<WatchOptions, 'file'>;
@@ -619,18 +655,18 @@ export interface TaskQuery {
   find(query: string): Task[];
 
   /** Read retained history after an optional exclusive revision. */
-  changes(since?: number): TaskChange[];
+  changes(options?: ChangesOptions): TaskChange[];
   watch(options?: ListWatchOptions): AsyncGenerator<TaskChange>;
 }
 
 /** One directory or the global list, bound to a Tasks connection. */
 export interface TaskList extends TaskQuery {
   readonly cwd: string | null;
-  get(id: number, expected?: string): Task;
+  get(id: number, options?: VersionOptions): Task;
   add(description: string): Task;
   addMany(descriptions: readonly string[]): Task[];
   edit(task: Task, description: string): Task;
-  remove(id: number, expected?: string): Task;
+  remove(id: number, options?: VersionOptions): Task;
   removeMany(ids: readonly number[]): Task[];
 
   /** Move to another list owned by the same Tasks instance. */
@@ -664,7 +700,7 @@ export class Tasks implements Disposable {
    */
   public static async open(options: TasksOptions = {}): Promise<Tasks> {
     const cwd = process.cwd();
-    return new Tasks(await openTasks(options.file, options.author), cwd);
+    return new Tasks(await openTasks(options), cwd);
   }
 
   /**
@@ -694,12 +730,12 @@ export class Tasks implements Disposable {
   /**
    * Prune history across all lists, or preview the number of changes.
    *
-   * @param days Retention in 24-hour periods.
-   * @param dryRun Only count eligible changes.
+   * @param options Retention period and preview mode.
    * @returns Number of eligible changes.
    */
-  public prune(days = 30, dryRun = false): number {
-    return prune(this.#db, days, dryRun);
+  public prune(options: PruneOptions = {}): number {
+    checkOptions(options, arguments.length > 1);
+    return prune(this.#db, options);
   }
 
   /** Stop watchers and close the shared connection. Safe to call repeatedly. */
@@ -719,8 +755,8 @@ export class Tasks implements Disposable {
     return {
       count: () => count(db, cwd),
       list: () => list(db, cwd),
-      find: query => list(db, cwd, query),
-      changes: since => changes(db, cwd, since),
+      find: query => list(db, cwd, {search: query}),
+      changes: options => changes(db, cwd, options),
       watch: (options = {}): AsyncGenerator<TaskChange> => {
         const closed = this.#closed.signal;
         const signal = options.signal ?
@@ -741,14 +777,14 @@ export class Tasks implements Disposable {
     const view: TaskList = {
       ...this.#query(cwd),
       cwd,
-      get: (id, expected) => get(db, cwd, id, expected),
+      get: (id, options) => get(db, cwd, id, options),
       add: text => add(db, cwd, text),
       addMany: texts => addMany(db, cwd, texts),
       edit: (task, text) => {
         checkScope(task);
         return edit(db, task, text);
       },
-      remove: (id, expected) => remove(db, cwd, id, expected),
+      remove: (id, options) => remove(db, cwd, id, options),
       removeMany: ids => removeMany(db, cwd, ids),
       move: (task, target) => {
         checkScope(task);

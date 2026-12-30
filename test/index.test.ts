@@ -26,7 +26,7 @@ test('databasePath resolves relative paths and preserves :memory:', t => {
 });
 
 test('insert allocates independent IDs and stores UTC milliseconds', async () => {
-  using db = await openTasks(':memory:');
+  using db = await openTasks({file: ':memory:'});
   const cwd = process.cwd();
   write(db, () => {
     assert.equal(insert(db, null, 'global'), 0);
@@ -44,7 +44,7 @@ test('insert allocates independent IDs and stores UTC milliseconds', async () =>
 });
 
 test('list filters by scope and breaks timestamp ties by insertion order', async () => {
-  using db = await openTasks(':memory:');
+  using db = await openTasks({file: ':memory:'});
   const cwd = process.cwd();
   const early = '2026-01-01T00:00:00.000Z';
   write(db, () => {
@@ -62,7 +62,7 @@ test('list filters by scope and breaks timestamp ties by insertion order', async
 });
 
 test('duplicate global IDs roll back the entire write', async () => {
-  using db = await openTasks(':memory:');
+  using db = await openTasks({file: ':memory:'});
   assert.throws(() => write(db, () => {
     insert(db, null, 'global');
     db.exec("INSERT INTO tasks (id, cwd, description, created, uuid) SELECT id, cwd, description, created, 'different' FROM tasks");
@@ -72,27 +72,27 @@ test('duplicate global IDs roll back the entire write', async () => {
 });
 
 test('search index rolls back with tasks and handles reused IDs', async () => {
-  using db = await openTasks(':memory:');
+  using db = await openTasks({file: ':memory:'});
   write(db, () => insert(db, null, 'original'));
   assert.throws(() => write(db, () => {
     db.exec('DELETE FROM tasks');
     insert(db, null, 'temporary');
     throw new Error('abort');
   }), /abort/u);
-  assert.equal(list(db, null, 'temporary').length, 0);
-  assert.equal(list(db, null, 'original').length, 1);
+  assert.equal(list(db, null, {search: 'temporary'}).length, 0);
+  assert.equal(list(db, null, {search: 'original'}).length, 1);
   write(db, () => {
     db.exec('DELETE FROM tasks');
     insert(db, null, 'replacement');
   });
-  assert.equal(list(db, null, 'original').length, 0);
-  assert.equal(list(db, null, 'replacement')[0]?.id, 0);
+  assert.equal(list(db, null, {search: 'original'}).length, 0);
+  assert.equal(list(db, null, {search: 'replacement'})[0]?.id, 0);
 });
 
 test('schema starts at four and newer versions are preserved', async t => {
   const {file} = await fixture(t);
   {
-    using db = await openTasks(file);
+    using db = await openTasks({file});
     assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 4);
     db.exec('PRAGMA user_version = 5');
   }
@@ -105,11 +105,11 @@ test('schema starts at four and newer versions are preserved', async t => {
   };
   await assert.rejects(Tasks.open({file}), unsupported);
   // A second open must still fail if the first left the version intact.
-  await assert.rejects(openTasks(file), unsupported);
+  await assert.rejects(openTasks({file}), unsupported);
 });
 
 test('count distinguishes empty, directory, global and all scopes', async () => {
-  using db = await openTasks(':memory:');
+  using db = await openTasks({file: ':memory:'});
   assert.equal(count(db, undefined), 0);
   const cwd = process.cwd();
   write(db, () => {
@@ -125,7 +125,7 @@ test('count distinguishes empty, directory, global and all scopes', async () => 
 
 test('watch reports committed changes from another connection', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
-  using db = await openTasks(file);
+  using db = await openTasks({file});
   write(db, () => insert(db, null, 'original'));
   const controller = new AbortController();
   const stream = watch(null, {
@@ -150,7 +150,7 @@ test('watch reports committed changes from another connection', {timeout: 3000},
 });
 
 test('UUIDs are immutable and stale snapshots cannot move tasks', async () => {
-  using db = await openTasks(':memory:');
+  using db = await openTasks({file: ':memory:'});
   write(db, () => insert(db, null, 'initial'));
   const original = get(db, null, 0);
   assert.match(original.uuid, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u);
@@ -169,10 +169,10 @@ test('UUIDs are immutable and stale snapshots cannot move tasks', async () => {
 
 test('revisions persist snapshots, scopes and moves across connections', async t => {
   const {file, dir} = await fixture(t);
-  using reader = await openTasks(file);
+  using reader = await openTasks({file});
   assert.equal(revision(reader), 0);
-  assert.throws(() => changes(reader, null, -1), /Invalid revision/u);
-  using writer = await openTasks(file);
+  assert.throws(() => changes(reader, null, {since: -1}), /Invalid revision/u);
+  using writer = await openTasks({file});
   write(writer, () => {
     insert(writer, null, 'first');
     writer.exec("UPDATE tasks SET description = 'second'");
@@ -185,8 +185,8 @@ test('revisions persist snapshots, scopes and moves across connections', async t
   const moved = get(reader, dir, 0);
   write(writer, () => writer.exec('DELETE FROM tasks'));
   assert.equal(revision(reader), 5);
-  using reopened = await openTasks(file);
-  const events = changes(reopened, undefined, 0);
+  using reopened = await openTasks({file});
+  const events = changes(reopened, undefined, {since: 0});
   const records = events.map(e => [e.revision, e.action, e.task.description]);
   assert.deepEqual(records, [
     [1, 'ad', 'first'],
@@ -204,13 +204,13 @@ test('revisions persist snapshots, scopes and moves across connections', async t
   assert.equal(events[2]?.task.version, edited.version);
   assert.equal(events[3]?.task.version, moved.version);
   assert.equal(events[4]?.task.version, moved.version);
-  assert.deepEqual(changes(reader, null, 1), events.slice(1, 3));
-  assert.deepEqual(changes(reader, dir, 0), events.slice(3));
-  assert.deepEqual(changes(reader, undefined, 5), []);
+  assert.deepEqual(changes(reader, null, {since: 1}), events.slice(1, 3));
+  assert.deepEqual(changes(reader, dir, {since: 0}), events.slice(3));
+  assert.deepEqual(changes(reader, undefined, {since: 5}), []);
 });
 
 test('rolled-back writes leave no revisions or task snapshots', async () => {
-  using db = await openTasks(':memory:');
+  using db = await openTasks({file: ':memory:'});
   write(db, () => insert(db, null, 'original'));
   assert.throws(() => write(db, () => {
     db.exec("UPDATE tasks SET description = 'temporary'; DELETE FROM tasks");
@@ -218,13 +218,13 @@ test('rolled-back writes leave no revisions or task snapshots', async () => {
     throw new Error('abort');
   }), /abort/u);
   assert.equal(revision(db), 1);
-  assert.equal(changes(db, undefined, 0).length, 1);
+  assert.equal(changes(db, undefined, {since: 0}).length, 1);
   assert.equal(get(db, null, 0).description, 'original');
 });
 
 test('watch follows writes during snapshot and replay without gaps', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
-  using db = await openTasks(file);
+  using db = await openTasks({file});
   await assert.rejects(watch(null, {file, initial: true, since: 0}).next(), /Cannot combine/u);
   for (const initial of [true, false]) {
     const start = revision(db);
@@ -253,18 +253,18 @@ test('watch follows writes during snapshot and replay without gaps', {timeout: 3
 
 test('writer identity is connection-local and authors are immutable', async t => {
   const {file} = await fixture(t);
-  using first = await openTasks(file, 'alice');
-  using second = await openTasks(file, 'bob');
+  using first = await openTasks({file, author: 'alice'});
+  using second = await openTasks({file, author: 'bob'});
   write(first, () => insert(first, null, 'initial'));
   assert.throws(() => second.exec("UPDATE tasks SET author = 'bob'"), /immutable/u);
   second.exec("UPDATE tasks SET description = 'edited'");
   assert.equal(get(second, null, 0).author, 'alice');
-  assert.deepEqual(changes(first, null, 0).map(e => e.actor), ['alice', 'bob']);
+  assert.deepEqual(changes(first, null, {since: 0}).map(e => e.actor), ['alice', 'bob']);
 });
 
 test('aborting during replay stops before the next buffered change', async t => {
   const {file} = await fixture(t);
-  using db = await openTasks(file);
+  using db = await openTasks({file});
   write(db, () => {
     insert(db, null, 'first');
     insert(db, null, 'second');
@@ -288,7 +288,7 @@ test('insert falls back to a v4 UUID on Node without randomUUIDv7', () => {
     crypto.randomUUIDv7 = undefined;
     syncBuiltinESMExports();
     const {add, openTasks} = await import('@cto.af/tasks');
-    using db = await openTasks(':memory:');
+    using db = await openTasks({file: ':memory:'});
     process.stdout.write(add(db, null, 'fallback').uuid);
   `], {encoding: 'utf8'});
   assert.equal(result.status, 0, result.stderr);
@@ -297,19 +297,19 @@ test('insert falls back to a v4 UUID on Node without randomUUIDv7', () => {
 
 test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
-  using db = await openTasks(file, 'alice');
+  using db = await openTasks({file, author: 'alice'});
   write(db, () => {
     insert(db, null, 'original');
     insert(db, null, 'removed');
   });
   db.exec("UPDATE tasks SET description = 'edited' WHERE id = 0");
   db.exec('DELETE FROM tasks WHERE id = 1');
-  const [last] = changes(db, null, 2);
-  assert.equal(prune(db, 0), 4);
-  assert.equal(prune(db, 0), 0);
+  const [last] = changes(db, null, {since: 2});
+  assert.equal(prune(db, {days: 0}), 4);
+  assert.equal(prune(db, {days: 0}), 0);
   assert.equal(revision(db), 4);
   assert.deepEqual(changes(db, null), []);
-  assert.throws(() => changes(db, null, 3), {
+  assert.throws(() => changes(db, null, {since: 3}), {
     constructor: ExpiredRevisionError,
     since: 3,
     minimum: 4,
@@ -320,34 +320,34 @@ test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000
   assert.equal((await stream.next()).value.revision, 5);
   await stream.return(undefined);
   assert.equal(revision(db), 6);
-  assert.equal(prune(db, 0), 2);
+  assert.equal(prune(db, {days: 0}), 2);
   assert.equal(db.prepare('SELECT count(*) AS n FROM task_baseline').get()?.n, 1);
-  assert.equal(list(db, '/other', 'edited').length, 1);
+  assert.equal(list(db, '/other', {search: 'edited'}).length, 1);
   const all = watch(undefined, {file, initial: true, signal: t.signal});
   assert.equal((await all.next()).value.revision, 6);
   await all.return(undefined);
   db.exec('DELETE FROM tasks');
-  assert.equal(prune(db, 0), 1);
+  assert.equal(prune(db, {days: 0}), 1);
   assert.deepEqual(db.prepare('SELECT * FROM task_baseline').all(), []);
 });
 
 test('watch reports history lost between polls', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
-  using db = await openTasks(file);
+  using db = await openTasks({file});
   const stream = watch(null, {
     file,
     poll: 5,
     signal: t.signal,
     onReady() {
       write(db, () => insert(db, null, 'missed'));
-      prune(db, 0);
+      prune(db, {days: 0});
     },
   });
   await assert.rejects(stream.next(), ExpiredRevisionError);
 });
 
 test('public mutations commit independently and protect reviewed snapshots', async () => {
-  using db = await openTasks(':memory:');
+  using db = await openTasks({file: ':memory:'});
   const task = add(db, null, 'first\r\n');
   assert.equal(task.description, 'first');
   assert.deepEqual(task, get(db, null, 0));
@@ -355,10 +355,11 @@ test('public mutations commit independently and protect reviewed snapshots', asy
   assert.equal(updated.description, 'changed');
   assert.notEqual(updated.version, task.version);
   assert.throws(() => edit(db, task, 'stale'), /changed during editing/u);
-  assert.throws(() => remove(db, null, task.id, task.version), /Version conflict/u);
+  assert.throws(() => remove(db, null, task.id, {ifVersion: task.version}), /Version conflict/u);
   const moved = move(db, updated, process.cwd());
   assert.deepEqual(move(db, moved, process.cwd()), moved);
-  assert.deepEqual(remove(db, moved.cwd, moved.id, moved.version), moved);
+  const removed = remove(db, moved.cwd, moved.id, {ifVersion: moved.version});
+  assert.deepEqual(removed, moved);
   const replacement = add(db, moved.cwd, 'replacement');
   assert.equal(replacement.id, moved.id);
   assert.throws(() => move(db, moved, process.cwd()), /changed before move/u);
@@ -368,7 +369,7 @@ test('public mutations commit independently and protect reviewed snapshots', asy
 });
 
 test('public batch operations preserve order and roll back as a unit', async () => {
-  using db = await openTasks(':memory:');
+  using db = await openTasks({file: ':memory:'});
   assert.throws(() => addMany(db, null, ['first', ' ']), /Empty task/u);
   assert.equal(revision(db), 0);
   const tasks = addMany(db, null, ['first', 'second']);
@@ -408,7 +409,7 @@ test('Tasks shares one connection across scoped and read-only views', async t =>
   assert.deepEqual(tasks.global.list(), [returned, global]);
   assert.equal(tasks.revision(), 6);
   assert.equal(tasks.all.changes().length, 6);
-  assert.equal(tasks.prune(0, true), 6);
+  assert.equal(tasks.prune({days: 0, dryRun: true}), 6);
 });
 
 test('Tasks captures the opening directory and resolves relative paths from it', async t => {
@@ -456,7 +457,7 @@ test('all mutations return complete immutable snapshots', async () => {
   const moved = project.move(edited, tasks.global);
   assert.deepEqual(moved, tasks.global.get(moved.id));
   assert.equal(edited.cwd, project.cwd);
-  const removed = tasks.global.remove(moved.id, moved.version);
+  const removed = tasks.global.remove(moved.id, {ifVersion: moved.version});
   assert.deepEqual(removed, moved);
   const batch = project.addMany(['first', 'second']);
   const deleted = project.removeMany(batch.map(task => task.id));
@@ -516,16 +517,42 @@ test('task errors expose scope, versions and recovery details', async () => {
     expected: original.version,
     actual: updated.version,
   };
-  assert.throws(() => view.remove(original.id, original.version), conflict);
+  const guard = {ifVersion: original.version};
+  assert.throws(() => view.remove(original.id, guard), conflict);
   assert.throws(() => view.edit(original, 'stale'), conflict);
   assert.throws(() => view.move(original, tasks.current), conflict);
   view.remove(updated.id);
   assert.throws(() => view.edit(original, 'deleted'), {...conflict, actual: null});
-  tasks.prune(0);
-  assert.throws(() => view.changes(0), {
+  tasks.prune({days: 0});
+  assert.throws(() => view.changes({since: 0}), {
     constructor: ExpiredRevisionError,
     name: 'ExpiredRevisionError',
     since: 0,
     minimum: 3,
   });
+});
+
+test('named options preserve guards and reject obsolete positional calls', async t => {
+  await fixture(t);
+  using tasks = await Tasks.open({author: 'alice'});
+  const view = tasks.current;
+  const task = view.add('guarded');
+  const guard = {ifVersion: task.version};
+  assert.deepEqual(view.get(task.id, guard), task);
+  assert.equal(view.changes({since: 0})[0]?.actor, 'alice');
+  assert.equal(tasks.prune({dryRun: true}), 0);
+
+  // @ts-expect-error A filename must be passed as a named option.
+  await assert.rejects(openTasks(':memory:'), TypeError);
+  // @ts-expect-error Never drop a positional version on delete.
+  assert.throws(() => view.remove(task.id, 'stale'), TypeError);
+  // @ts-expect-error A positional cursor must never replay the whole log.
+  assert.throws(() => view.changes(1), TypeError);
+  // @ts-expect-error Do not silently discard a positional dry-run flag.
+  assert.throws(() => tasks.prune(undefined, true), TypeError);
+  using db = await openTasks();
+  // @ts-expect-error The database-level function also rejects positional flags.
+  assert.throws(() => prune(db, undefined, true), TypeError);
+  assert.deepEqual(view.list(), [task]);
+  assert.equal(view.changes().length, 1);
 });

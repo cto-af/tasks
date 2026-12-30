@@ -30,9 +30,9 @@ export class VersionConflictError extends TaskError {
   public constructor(
     task: {cwd: string | null; id: number; version: string},
     actual: string | null,
-    message = `Version conflict for task ${task.id.toString(36)}`
+    options: {message?: string} = {}
   ) {
-    super(message);
+    super(options.message ?? `Version conflict for task ${task.id.toString(36)}`);
     this.cwd = task.cwd;
     this.id = task.id;
     this.expected = task.version;

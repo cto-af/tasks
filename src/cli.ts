@@ -197,7 +197,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .action(async (opts: View & {since?: number}) => {
       using tasks = await Tasks.open();
       const view = opts.all ? tasks.all : await scope(tasks, opts);
-      for (const change of view.changes(opts.since)) {
+      for (const change of view.changes(opts)) {
         if (!stdout.write(changeRecord(change, opts))) {
           await once(stdout, 'drain');
         }
@@ -258,7 +258,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .action(async (opts: {days: string; dryRun?: boolean}) => {
       using tasks = await Tasks.open();
       const days = /^\d+$/u.test(opts.days) ? Number(opts.days) : NaN;
-      printLine(String(tasks.prune(days, opts.dryRun)));
+      printLine(String(tasks.prune({...opts, days})));
     });
 
   program.command('revision')
@@ -369,7 +369,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       const ids = values.map(parseId);
       const [first] = ids;
       const removed = ids.length === 1 && first !== undefined ?
-        [view.remove(first, opts.ifVersion)] :
+        [view.remove(first, opts)] :
         view.removeMany(ids);
       confirm(opts, removed);
     });
@@ -396,7 +396,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       using tasks = await Tasks.open(opts);
       const view = await scope(tasks, opts);
       const id = parseId(value);
-      const task = view.get(id, opts.ifVersion);
+      const task = view.get(id, opts);
       const description = text ?? await openEditor(task.description, streams);
       const updated = view.edit(task, description);
       confirm(opts, [updated]);
@@ -412,7 +412,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       const view = await scope(tasks, opts);
       const target = await tasks.directory(dir);
       const id = parseId(value);
-      const next = view.move(view.get(id, opts.ifVersion), target);
+      const next = view.move(view.get(id, opts), target);
       confirm(opts, [next], true);
     });
 
