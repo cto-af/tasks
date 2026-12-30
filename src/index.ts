@@ -19,12 +19,24 @@ export interface Task {
 const {data: ctoafData} = envPaths('@cto.af');
 
 /**
+ * Resolve the configured database location without opening it.
+ *
+ * @returns The absolute filename or SQLite's in-memory marker.
+ */
+export function databasePath(): string {
+  const file = process.env.T_DATABASE || path.join(ctoafData, 'tasks', 'tasks.db');
+  return file === ':memory:' ? file : path.resolve(file);
+}
+
+/**
  * Open or initialize the task database.
  *
  * @param file Database path.
  * @returns An open SQLite connection.
  */
-export async function openTasks(file = process.env.T_DATABASE || path.join(ctoafData, 'tasks', 'tasks.db')): Promise<sqlite.DatabaseSync> {
+export async function openTasks(
+  file = databasePath()
+): Promise<sqlite.DatabaseSync> {
   await mkdir(path.dirname(file), {recursive: true});
   const db = new Database(file, {timeout: 5000});
   db.exec(`

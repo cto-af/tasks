@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import {Command, Option} from 'commander';
-import {type Task, get, insert, list, openTasks, write} from './index.js';
+import {type Task, databasePath, get, insert, list, openTasks, write} from './index.js';
 import {homedir, tmpdir} from 'node:os';
 import {mkdtemp, readFile, realpath, rm, stat, writeFile} from 'node:fs/promises';
 import {once} from 'node:events';
@@ -155,6 +155,12 @@ async function query(opts: View, search = '', count = false): Promise<void> {
     display(tasks, opts);
   }
 }
+
+program.command('which').description('Print the SQLite database path')
+  .action((_, cmd: Command) => {
+    const file = databasePath();
+    console.log(cmd.optsWithGlobals().json ? JSON.stringify(file) : file);
+  });
 
 program.command('completions')
   .description('Print the completion script for $SHELL (bash, zsh, fish)')

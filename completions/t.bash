@@ -12,7 +12,7 @@ _tasks_complete() {
   done
   local choices
   case "$command" in
-    '') choices='add ls list show find count edit del done mv completions' ;;
+    '') choices='add ls list show find count edit del done mv which completions' ;;
     show|edit|del|done|mv) choices=$(t ls --ids "${scope[@]}") ;;
     *) return ;;
   esac

@@ -29,6 +29,7 @@ t done 0
 | `t edit <id> [description]` | Replace the text or open `$EDITOR` (fallbacks are `$VISUAL` and `vi`). |
 | `t del <id>...`, `t done <id>...` | Permanently remove tasks. If any ID is missing, keep them all. |
 | `t find <text>` | Search full descriptions, ignoring case. |
+| `t which` | Print the absolute SQLite database path without opening it. |
 | `t count` | Print the number of tasks. |
 | `t mv <id> <dir>` | Move to an existing directory, keeping the creation time. Print the destination ID. |
 

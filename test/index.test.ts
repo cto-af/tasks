@@ -139,3 +139,15 @@ test('editor saves only on success and removes temporary files', async t => {
   assert.equal(run([]), '0  edited');
   assert.deepEqual(await readdir(dir), before);
 });
+
+test('which resolves the database path without creating it', async t => {
+  const {dir, env, run} = await fixture(t);
+  const file = env.T_DATABASE;
+  assert.equal(run(['which']), file);
+  env.T_DATABASE = path.relative(process.cwd(), file);
+  assert.equal(run(['which', '-C', dir]), file);
+  assert.equal(JSON.parse(run(['which', '-gj'])), file);
+  assert.deepEqual(await readdir(dir), []);
+  env.T_DATABASE = ':memory:';
+  assert.equal(run(['which']), ':memory:');
+});

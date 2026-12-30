@@ -4,7 +4,7 @@ function __cto_tasks_complete
     or return
 
     if not set -q argv[1]
-        printf '%s\n' add ls list show find count edit del done mv completions
+        printf '%s\n' add ls list show find count edit del done mv which completions
         return
     end
 
