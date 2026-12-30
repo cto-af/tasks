@@ -1,6 +1,6 @@
 import * as sqlite from 'node:sqlite';
 import envPaths from 'env-paths';
-import {mkdirSync} from 'node:fs';
+import {mkdir} from 'node:fs/promises';
 import path from 'node:path';
 
 // Earlier Node 26 releases and their typings use the original name.
@@ -24,8 +24,8 @@ const {data: ctoafData} = envPaths('@cto.af');
  * @param file Database path.
  * @returns An open SQLite connection.
  */
-export function openTasks(file = process.env.T_DATABASE || path.join(ctoafData, 'tasks', 'tasks.db')): sqlite.DatabaseSync {
-  mkdirSync(path.dirname(file), {recursive: true});
+export async function openTasks(file = process.env.T_DATABASE || path.join(ctoafData, 'tasks', 'tasks.db')): Promise<sqlite.DatabaseSync> {
+  await mkdir(path.dirname(file), {recursive: true});
   const db = new Database(file, {timeout: 5000});
   db.exec(`
     CREATE TABLE IF NOT EXISTS tasks (
@@ -40,7 +40,7 @@ export function openTasks(file = process.env.T_DATABASE || path.join(ctoafData, 
   return db;
 }
 
-type DB = ReturnType<typeof openTasks>;
+type DB = Awaited<ReturnType<typeof openTasks>>;
 
 /**
  * Serialize a synchronous write transaction.

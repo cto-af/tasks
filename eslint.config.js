@@ -18,5 +18,9 @@ export default defineConfig(
     languageOptions: {allowTrailingCommas: true},
   },
   jts,
-  markdown
+  markdown,
+  {
+    files: ['src/cli.ts'],
+    rules: {'no-console': 'off'},
+  }
 );

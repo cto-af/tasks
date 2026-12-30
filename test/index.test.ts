@@ -1,18 +1,18 @@
 import {get, insert, list, openTasks, write} from '@cto.af/tasks';
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {test} from 'node:test';
 import {tmpdir} from 'node:os';
 
-function fixture(t: import('node:test').TestContext): {
+async function fixture(t: import('node:test').TestContext): Promise<{
   dir: string;
-  env: {T_DATABASE: string};
+  env: NodeJS.ProcessEnv & {T_DATABASE: string};
   run(args: string[], input?: string, ok?: boolean): string;
-} {
-  const dir = mkdtempSync(path.join(tmpdir(), 'tasks-test-'));
-  t.after(() => rmSync(dir, {recursive: true, force: true}));
+}> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'tasks-test-'));
+  t.after(() => rm(dir, {recursive: true, force: true}));
   const env = {...process.env, T_DATABASE: path.join(dir, 'db'), TZ: 'Asia/Kathmandu'};
   function run(args: string[], input = '', ok = true): string {
     const result = spawnSync(process.execPath, ['lib/cli.js', ...args], {
@@ -26,8 +26,8 @@ function fixture(t: import('node:test').TestContext): {
   return {dir, run, env};
 }
 
-test('each list allocates independent IDs and reuses gaps', t => {
-  const {dir, run} = fixture(t);
+test('each list allocates independent IDs and reuses gaps', async t => {
+  const {dir, run} = await fixture(t);
   assert.equal(run(['add', 'first']), '0');
   assert.equal(run(['add', 'second']), '1');
   assert.equal(run(['add', '-g', 'global']), '0');
@@ -57,8 +57,8 @@ test('each list allocates independent IDs and reuses gaps', t => {
   assert.equal(run([]), '');
 });
 
-test('stdin, local timestamps, editing and moving', t => {
-  const {dir, run, env} = fixture(t);
+test('stdin, local timestamps, editing and moving', async t => {
+  const {dir, run, env} = await fixture(t);
   run(['add'], '  \n', false);
   assert.equal(run(['add', '-q', '-g', 'quiet']), '');
   run(['del', '-g', '0']);
@@ -67,7 +67,7 @@ test('stdin, local timestamps, editing and moving', t => {
   const task = JSON.parse(run(['show', '0', '-j']));
   assert.equal(task.description, 'one\ntwo');
   assert.match(task.created, /\+05:45$/u);
-  using db = openTasks(env.T_DATABASE);
+  using db = await openTasks(env.T_DATABASE);
   const stored = get(db, process.cwd(), 0);
   assert.equal(stored.created, new Date(task.created).toISOString());
   run(['edit', '0', 'changed']);
@@ -80,9 +80,9 @@ test('stdin, local timestamps, editing and moving', t => {
   assert.equal(moved.id, '1');
 });
 
-test('base36 and global uniqueness', t => {
-  const {run, env} = fixture(t);
-  using db = openTasks(env.T_DATABASE);
+test('base36 and global uniqueness', async t => {
+  const {run, env} = await fixture(t);
+  using db = await openTasks(env.T_DATABASE);
   write(db, () => {
     for (let i = 0; i < 36; i++) {
       insert(db, null, String(i));
@@ -96,8 +96,8 @@ test('base36 and global uniqueness', t => {
   assert.equal(list(db, null).length, 37);
 });
 
-test('completions prints the exact shell script or fails on stderr', t => {
-  const {dir, env} = fixture(t);
+test('completions prints the exact shell script or fails on stderr', async t => {
+  const {dir, env} = await fixture(t);
   const cli = path.resolve('lib/cli.js');
   for (const shell of ['bash', 'zsh', 'fish', 'unknown', '']) {
     const result = spawnSync(process.execPath, [cli, 'completions'], {
@@ -110,10 +110,32 @@ test('completions prints the exact shell script or fails on stderr', t => {
       assert.equal(result.stdout, '');
       assert.match(result.stderr, /Unsupported shell/u);
     } else {
-      const expected = readFileSync(`completions/t.${shell}`, 'utf8');
+      const expected = await readFile(`completions/t.${shell}`, 'utf8');
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.stdout, expected);
       assert.equal(result.stderr, '');
     }
   }
+});
+
+test('editor saves only on success and removes temporary files', async t => {
+  const {dir, env, run} = await fixture(t);
+  const editor = path.join(dir, 'editor.cjs');
+  await writeFile(editor, `
+    require('node:fs/promises').writeFile(process.argv[2], 'edited')
+      .then(() => { process.exitCode = Number(process.env.EXIT_CODE); });
+  `);
+  env.EDITOR = `"${process.execPath}" "${editor}"`;
+  env.TMPDIR = dir;
+  env.TEMP = dir;
+  run(['add', 'original']);
+  const before = await readdir(dir);
+  env.EXIT_CODE = '1';
+  run(['edit', '0'], '', false);
+  assert.equal(run([]), '0  original');
+  assert.deepEqual(await readdir(dir), before);
+  env.EXIT_CODE = '0';
+  run(['edit', '0']);
+  assert.equal(run([]), '0  edited');
+  assert.deepEqual(await readdir(dir), before);
 });

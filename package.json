@@ -29,7 +29,7 @@
     "docs": "typedoc && npm run ts",
     "ts": "tsc -b",
     "build": "typedoc && npm test && npm run lint && npm pack --dry-run",
-    "postts": "node -e \"require('node:fs').chmodSync('lib/cli.js', 0o755)\""
+    "postts": "node --input-type=module -e \"import {chmod} from 'node:fs/promises'; await chmod('lib/cli.js', 0o755)\""
   },
   "devDependencies": {
     "@cto.af/eslint-config": "^7.0.7",

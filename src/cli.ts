@@ -2,9 +2,11 @@
 import {Command, Option} from 'commander';
 import {type Task, get, insert, list, openTasks, write} from './index.js';
 import {homedir, tmpdir} from 'node:os';
-import {mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs';
-import {execSync} from 'node:child_process';
+import {mkdtemp, readFile, realpath, rm, stat, writeFile} from 'node:fs/promises';
+import {once} from 'node:events';
 import path from 'node:path';
+import {text as readText} from 'node:stream/consumers';
+import {spawn} from 'node:child_process';
 
 const program = new Command().name('t')
   .description('Manage directory and global task lists')
@@ -26,18 +28,14 @@ const program = new Command().name('t')
     }
   });
 
-function printLine(value: string | number): void {
-  process.stdout.write(`${value}\n`);
-}
-
-function directory(dir: string): string {
-  if (!statSync(dir).isDirectory()) {
+async function directory(dir: string): Promise<string> {
+  if (!(await stat(dir)).isDirectory()) {
     throw new Error(`Expected a directory: ${dir}`);
   }
-  return realpathSync(dir);
+  return realpath(dir);
 }
 
-function scope(opts: View): string | null {
+async function scope(opts: View): Promise<string | null> {
   if (opts.global) {
     return null;
   }
@@ -63,24 +61,32 @@ function clean(text: string): string {
   return text.slice(0, end);
 }
 
-function edit(text: string): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'tasks-'));
+async function edit(text: string): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'tasks-'));
   const file = path.join(dir, 'task.txt');
   try {
-    writeFileSync(file, text);
+    await writeFile(file, text);
     const editor = process.env.EDITOR || process.env.VISUAL || 'vi';
     const arg = process.platform === 'win32' ? '"%TASK_FILE%"' : '"$TASK_FILE"';
-    execSync(`${editor} ${arg}`, {stdio: 'inherit', env: {...process.env, TASK_FILE: file}});
-    return readFileSync(file, 'utf8');
+    const child = spawn(`${editor} ${arg}`, {
+      shell: true,
+      stdio: 'inherit',
+      env: {...process.env, TASK_FILE: file},
+    });
+    const [code, signal] = await once(child, 'close');
+    if (code !== 0) {
+      throw new Error(`Editor failed (${signal ?? code})`);
+    }
+    return await readFile(file, 'utf8');
   } finally {
-    rmSync(dir, {recursive: true, force: true});
+    await rm(dir, {recursive: true, force: true});
   }
 }
 
 function confirm({quiet, json}: View, id: number): void {
   if (!quiet) {
     const value = id.toString(36);
-    printLine(json ? JSON.stringify(value) : value);
+    console.log(json ? JSON.stringify(value) : value);
   }
 }
 
@@ -119,7 +125,7 @@ function display(tasks: Task[], opts: View, single = false): void {
     created: localTime(task.created),
   }));
   if (opts.json) {
-    printLine(JSON.stringify(single ? rows[0] : rows));
+    console.log(JSON.stringify(single ? rows[0] : rows));
     return;
   }
   for (const {id, cwd, created, description} of rows) {
@@ -134,17 +140,17 @@ function display(tasks: Task[], opts: View, single = false): void {
         fields.push(description.replace(/[\r\n].*$/su, ' …'));
       }
     }
-    printLine(fields.join('  '));
+    console.log(fields.join('  '));
   }
 }
 
-function query(opts: View, search = '', count = false): void {
-  using db = openTasks();
+async function query(opts: View, search = '', count = false): Promise<void> {
+  using db = await openTasks();
   const needle = search.toLowerCase();
-  const tasks = list(db, opts.all ? undefined : scope(opts))
+  const tasks = list(db, opts.all ? undefined : await scope(opts))
     .filter(task => task.description.toLowerCase().includes(needle));
   if (count) {
-    printLine(tasks.length);
+    console.log(tasks.length);
   } else {
     display(tasks, opts);
   }
@@ -152,13 +158,13 @@ function query(opts: View, search = '', count = false): void {
 
 program.command('completions')
   .description('Print the completion script for $SHELL (bash, zsh, fish)')
-  .action(() => {
+  .action(async () => {
     const shell = path.basename(process.env.SHELL ?? '');
     if (!['bash', 'zsh', 'fish'].includes(shell)) {
       program.error(`Unsupported shell: ${shell || 'SHELL is unset'}. Expected bash, zsh or fish.`);
     }
     const file = new URL(`../completions/t.${shell}`, import.meta.url);
-    process.stdout.write(readFileSync(file));
+    process.stdout.write(await readFile(file));
   });
 
 program.command('list', {isDefault: true}).alias('ls')
@@ -167,35 +173,36 @@ program.command('list', {isDefault: true}).alias('ls')
   .action((_, cmd: Command) => query(cmd.optsWithGlobals()));
 
 program.command('find <text>').description('Search descriptions ignoring case')
-  .action((text: string, _, cmd: Command) => {
-    query(cmd.optsWithGlobals(), text);
+  .action(async (text: string, _, cmd: Command) => {
+    await query(cmd.optsWithGlobals(), text);
   });
 
 program.command('count').description('Count tasks')
   .action((_, cmd: Command) => query(cmd.optsWithGlobals(), '', true));
 
 program.command('show <id>').description('Show a full task')
-  .action((value: string, _, cmd: Command) => {
+  .action(async (value: string, _, cmd: Command) => {
     const opts = cmd.optsWithGlobals<View>();
-    using db = openTasks();
-    const task = get(db, scope(opts), parseId(value));
+    using db = await openTasks();
+    const task = get(db, await scope(opts), parseId(value));
     display([task], {...opts, all: true, long: true}, true);
   });
 
 program.command('add [description]').description('Add a task from an argument or stdin')
-  .action((text: string | undefined, _, cmd: Command) => {
+  .action(async (text: string | undefined, _, cmd: Command) => {
     const opts = cmd.optsWithGlobals<View>();
-    const description = clean(text ?? readFileSync(0, 'utf8'));
-    using db = openTasks();
-    confirm(opts, write(db, () => insert(db, scope(opts), description)));
+    const description = clean(text ?? await readText(process.stdin));
+    using db = await openTasks();
+    const cwd = await scope(opts);
+    confirm(opts, write(db, () => insert(db, cwd, description)));
   });
 
 program.command('del <ids...>').alias('done')
   .description('Remove tasks permanently')
-  .action((values: string[], _, cmd: Command) => {
+  .action(async (values: string[], _, cmd: Command) => {
     const opts = cmd.optsWithGlobals<View>();
-    using db = openTasks();
-    const cwd = scope(opts);
+    using db = await openTasks();
+    const cwd = await scope(opts);
     write(db, () => {
       const remove = db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?');
       for (const id of values.map(parseId)) {
@@ -207,13 +214,13 @@ program.command('del <ids...>').alias('done')
   });
 
 program.command('edit <id> [description]').description('Replace text or open $EDITOR')
-  .action((value: string, text: string | undefined, _, cmd: Command) => {
+  .action(async (value: string, text: string | undefined, _, cmd: Command) => {
     const opts = cmd.optsWithGlobals<View>();
-    using db = openTasks();
-    const cwd = scope(opts);
+    using db = await openTasks();
+    const cwd = await scope(opts);
     const id = parseId(value);
     const task = get(db, cwd, id);
-    const description = clean(text ?? edit(task.description));
+    const description = clean(text ?? await edit(task.description));
     const result = db.prepare(`UPDATE tasks SET description = ?
       WHERE cwd IS ? AND id = ? AND created = ? AND description = ?`)
       .run(description, cwd, id, task.created, task.description);
@@ -223,11 +230,11 @@ program.command('edit <id> [description]').description('Replace text or open $ED
   });
 
 program.command('mv <id> <dir>').description('Move to another directory and print the new ID')
-  .action((value: string, dir: string, _, cmd: Command) => {
+  .action(async (value: string, dir: string, _, cmd: Command) => {
     const opts = cmd.optsWithGlobals<View>();
-    using db = openTasks();
-    const cwd = scope(opts);
-    const target = directory(dir);
+    using db = await openTasks();
+    const cwd = await scope(opts);
+    const target = await directory(dir);
     const id = parseId(value);
     confirm(opts, write(db, () => {
       const task = get(db, cwd, id);
@@ -241,7 +248,7 @@ program.command('mv <id> <dir>').description('Move to another directory and prin
   });
 
 try {
-  program.parse();
+  await program.parseAsync();
 } catch (error) {
   program.error(error instanceof Error ? error.message : String(error));
 }
