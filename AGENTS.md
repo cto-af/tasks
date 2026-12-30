@@ -10,7 +10,7 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
   runs TypeDoc, ESLint and `npm pack --dry-run`.
 - For manual checks, export `T_DATABASE="$(mktemp -d)/tasks.db"` before
   running `./lib/cli.js`. Use one temporary file across invocations.
-  See `test/index.test.ts` for isolated CLI tests.
+  See `test/cli.test.ts` for isolated CLI tests and `test/index.test.ts` for API tests.
 - Keep README and Bash/Zsh/Fish scripts in `completions/` in sync with commands.
   Completions rely on `t ls --ids` printing one ID per line.
 
