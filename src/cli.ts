@@ -255,7 +255,9 @@ export function createProgram(options: ProgramOptions = {}): Command {
       await add(opts, text ?? await readText(stdin));
     });
 
-  program.command('del <ids...>').alias('done')
+  program.command('del <ids...>')
+    .alias('done')
+    .alias('rm')
     .description('Remove tasks permanently')
     .action(async (values: string[], _, cmd: Command) => {
       const opts = cmd.optsWithGlobals<View>();

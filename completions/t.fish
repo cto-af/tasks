@@ -4,7 +4,7 @@ function __cto_tasks_complete
     or return
 
     if not set -q argv[1]
-        printf '%s\n' add ls list show find count edit del done mv which completions
+        printf '%s\n' add ls list show find count edit del done rm mv which completions
         return
     end
 
@@ -14,12 +14,12 @@ function __cto_tasks_complete
                 __fish_complete_directories
                 return
             end
-        case show edit del done
+        case show edit del done rm
         case '*'
             return
     end
 
-    if not set -q argv[2]; or contains -- $argv[1] del done
+    if not set -q argv[2]; or contains -- $argv[1] del done rm
         set -l scope
         if set -q _flag_global
             set scope -g

@@ -87,6 +87,17 @@ test('each list allocates independent IDs and reuses gaps', async t => {
   assert.equal(await run([]), '');
 });
 
+test('rm deletes multiple tasks atomically in the selected list', async t => {
+  await fixture(t);
+  await run(['add', 'local']);
+  await run(['add', '-g', 'first']);
+  await run(['add', '-g', 'second']);
+  await assert.rejects(run(['rm', '-g', '0', '2']), /No task 2/u);
+  await run(['rm', '-g', '0', '1']);
+  assert.equal(await run(['ls', '-g']), '');
+  assert.equal(await run([]), '0  local');
+});
+
 test('stdin, local timestamps, editing and moving', async t => {
   const {dir, setEnv} = await fixture(t);
   setEnv('TZ', 'Asia/Kathmandu');

@@ -40,7 +40,7 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
   `UNIQUE(cwd, id)`, so retain the partial unique index for global IDs.
 - Allocate the lowest unused integer from zero per scope. Accept base36
   case-insensitively and emit lowercase. IDs convey neither age nor priority.
-  `del` and `done` permanently remove tasks and free IDs immediately.
+  `del`, `done`, and `rm` permanently remove tasks and free IDs immediately.
 - Keep allocation and insertion together inside `write()` (BEGIN IMMEDIATE).
   Moves and multi-ID deletes are atomic. Avoid holding a write lock while
   waiting for stdin or an editor. Preserve the edit conflict check.
