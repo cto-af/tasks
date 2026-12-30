@@ -1,8 +1,11 @@
-import * as storage from './database.js';
+import {type DB, checkOptions, openTaskDatabase, revision, write} from './storage.js';
+import {Query, type TaskQuery} from './query.js';
+import {TaskList, createList} from './tasklist.js';
 import {realpath, stat} from 'node:fs/promises';
 import path from 'node:path';
 
-export {TaskList, databasePath} from './database.js';
+export {TaskList, type TaskQuery};
+export {databasePath} from './storage.js';
 export * from './errors.js';
 
 /** An immutable snapshot of a task at one version. */
@@ -86,43 +89,22 @@ export interface TaskSnapshot {
   readonly revision: number;
 }
 
-/** Read-only operations shared by individual lists and the combined view. */
-export interface TaskQuery {
-  /** Count matching tasks in this scope. */
-  count(): number;
-
-  /** List tasks oldest first, optionally filtering by FTS5 expression. */
-  list(options?: ListOptions): Task[];
-
-  /** Read the list and a matching database-wide revision atomically. */
-  snapshot(options?: ListOptions): TaskSnapshot;
-
-  /** Search descriptions using a SQLite FTS5 expression. */
-  find(query: string): Task[];
-
-  /** Read retained history after an optional exclusive revision. */
-  changes(options?: ChangesOptions): TaskChange[];
-
-  /** Replay or snapshot tasks and follow changes until stopped. */
-  watch(options?: WatchOptions): AsyncGenerator<TaskChange>;
-}
-
 /** Own a single connection shared by all scoped views and watchers. */
 export class Tasks implements Disposable {
-  public readonly current: storage.TaskList;
-  public readonly global: storage.TaskList;
+  public readonly current: TaskList;
+  public readonly global: TaskList;
   public readonly all: TaskQuery;
 
-  readonly #db: storage.DB;
+  readonly #db: DB;
   readonly #cwd: string;
   readonly #closed = new AbortController();
 
-  private constructor(db: storage.DB, cwd: string) {
+  private constructor(db: DB, cwd: string) {
     this.#db = db;
     this.#cwd = cwd;
     this.current = this.#list(cwd);
     this.global = this.#list(null);
-    this.all = new storage.Query(db, undefined, this.#closed.signal);
+    this.all = new Query(db, undefined, this.#closed.signal);
   }
 
   /**
@@ -133,7 +115,7 @@ export class Tasks implements Disposable {
    */
   public static async open(options: TasksOptions = {}): Promise<Tasks> {
     const cwd = process.cwd();
-    return new Tasks(await storage.openTasks(options), cwd);
+    return new Tasks(await openTaskDatabase(options), cwd);
   }
 
   /**
@@ -143,7 +125,7 @@ export class Tasks implements Disposable {
    * @returns A view of the canonical directory.
    * @throws If the path is missing or is not a directory.
    */
-  public async directory(dir: string): Promise<storage.TaskList> {
+  public async directory(dir: string): Promise<TaskList> {
     const target = path.resolve(this.#cwd, dir);
     if (!(await stat(target)).isDirectory()) {
       throw new Error(`Expected a directory: ${dir}`);
@@ -157,7 +139,7 @@ export class Tasks implements Disposable {
    * @returns The latest revision, including changes outside the current list.
    */
   public revision(): number {
-    return storage.revision(this.#db);
+    return revision(this.#db);
   }
 
   /**
@@ -165,10 +147,45 @@ export class Tasks implements Disposable {
    *
    * @param options Retention period and preview mode.
    * @returns Number of eligible changes.
+   * @throws If the retention period is invalid.
    */
   public prune(options: PruneOptions = {}): number {
-    storage.checkOptions(options, arguments.length > 1);
-    return storage.prune(this.#db, options);
+    checkOptions(options, arguments.length > 1);
+    const db = this.#db;
+    const {days = 30, dryRun = false} = options;
+    if (!Number.isSafeInteger(days) || days < 0 || days > 365000) {
+      throw new RangeError('Expected 0 to 365000 retention days');
+    }
+    const cutoff = Temporal.Now.instant().subtract({hours: days * 24})
+      .toString({fractionalSecondDigits: 3});
+    return write(db, () => {
+      // Stop at the first retained event even if the system clock moved back.
+      const head = this.revision();
+      const through = days === 0 ?
+        head :
+        db.prepare(
+          'SELECT coalesce(min(revision) - 1, ?) AS last FROM task_changes WHERE changed >= ?'
+        ).get(head, cutoff)?.last as number;
+      if (dryRun) {
+        return db.prepare('SELECT count(*) AS n FROM task_changes WHERE revision <= ?')
+          .get(through)?.n as number;
+      }
+      // Preserve only the metadata needed to reconstruct live snapshots.
+      db.prepare(`
+        DELETE FROM task_baseline WHERE NOT EXISTS (
+          SELECT 1 FROM tasks WHERE tasks.uuid = task_baseline.uuid
+            AND tasks.version = task_baseline.version
+        )
+      `).run();
+      db.prepare(`
+        INSERT INTO task_baseline
+        SELECT uuid, version, revision, changed, actor
+        FROM task_changes JOIN tasks USING (uuid, version)
+        WHERE revision <= ? AND action != 'rm'
+      `).run(through);
+      return Number(db.prepare('DELETE FROM task_changes WHERE revision <= ?')
+        .run(through).changes);
+    });
   }
 
   /** Stop watchers and close the shared connection. Safe to call repeatedly. */
@@ -183,7 +200,7 @@ export class Tasks implements Disposable {
     this.close();
   }
 
-  #list(cwd: string | null): storage.TaskList {
-    return storage.createList(this.#db, cwd, this.#closed.signal);
+  #list(cwd: string | null): TaskList {
+    return createList(this.#db, cwd, this.#closed.signal);
   }
 }

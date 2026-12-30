@@ -5,8 +5,9 @@
   "main": "lib/index.js",
   "exports": "./lib/index.js",
   "imports": {
-    "#database": "./lib/database.js",
-    "#storage": "./lib/storage.js"
+    "#query": "./lib/query.js",
+    "#storage": "./lib/storage.js",
+    "#tasklist": "./lib/tasklist.js"
   },
   "files": [
     "SKILL.md",

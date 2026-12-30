@@ -1,25 +1,148 @@
 import * as crypto from 'node:crypto';
-import type {DatabaseSync as DB} from 'node:sqlite';
+import * as sqlite from 'node:sqlite';
+import type {Task, TasksOptions} from './index.js';
+import {UnsupportedSchemaError} from './errors.js';
+import envPaths from 'env-paths';
+import {mkdir} from 'node:fs/promises';
+import path from 'node:path';
 
-// eslint-disable-next-line n/no-unsupported-features/node-builtins -- fallback for Node 26.0
-const newUUID = crypto.randomUUIDv7 ?? crypto.randomUUID;
+// Earlier Node 26 releases and their typings use the original name.
+// eslint-disable-next-line n/no-unsupported-features/node-builtins -- fallback for early Node 26
+const {Database = sqlite.DatabaseSync} = sqlite as typeof sqlite & {
+  Database?: typeof sqlite.DatabaseSync;
+};
+
+const SCHEMA_VERSION = 4;
+const {data: ctoafData} = envPaths('@cto.af');
 
 /**
- * Remove trailing line breaks from a task description.
+ * Resolve the configured database location without opening it.
  *
- * @param text Raw description.
- * @returns Description with embedded line breaks preserved.
- * @throws If the description is blank.
+ * @returns The absolute filename or SQLite's in-memory marker.
  */
-export function clean(text: string): string {
-  if (!text.trim()) {
-    throw new Error('Empty task description');
+export function databasePath(): string {
+  const file = process.env.T_DATABASE || path.join(ctoafData, 'tasks', 'tasks.db');
+  return file === ':memory:' ? file : path.resolve(file);
+}
+
+export type DB = sqlite.DatabaseSync;
+
+/**
+ * Normalize the numeric ID before freezing a fresh SQLite row.
+ *
+ * @param row Task columns returned by SQLite.
+ * @returns An immutable task with a lowercase base36 ID.
+ */
+export function taskFromRow(
+  row: {[key: string]: sqlite.SQLOutputValue}
+): Task {
+  row.id = (row.id as number).toString(36);
+  return Object.freeze(row) as unknown as Task;
+}
+
+function initialize(db: DB): void {
+  db.exec(`
+    CREATE TABLE tasks (
+      id INTEGER NOT NULL CHECK(id >= 0),
+      cwd TEXT,
+      created TEXT NOT NULL,
+      description TEXT NOT NULL,
+      uuid TEXT NOT NULL UNIQUE,
+      version TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+      author TEXT,
+      UNIQUE(cwd, id)
+    ) STRICT;
+    CREATE TRIGGER tasks_identity BEFORE UPDATE OF uuid ON tasks
+    WHEN new.uuid IS NOT old.uuid BEGIN
+      SELECT RAISE(ABORT, 'Task UUID is immutable');
+    END;
+    CREATE TRIGGER tasks_author BEFORE UPDATE OF author ON tasks
+    WHEN new.author IS NOT old.author BEGIN
+      SELECT RAISE(ABORT, 'Task author is immutable');
+    END;
+    CREATE TABLE task_changes (
+      revision INTEGER PRIMARY KEY AUTOINCREMENT,
+      changed TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+      action TEXT NOT NULL CHECK(action IN ('ad', 'ed', 'rm')),
+      id INTEGER NOT NULL,
+      cwd TEXT,
+      created TEXT NOT NULL,
+      description TEXT NOT NULL,
+      uuid TEXT NOT NULL,
+      version TEXT NOT NULL,
+      author TEXT,
+      actor TEXT
+    ) STRICT;
+    CREATE TABLE task_baseline (
+      uuid TEXT PRIMARY KEY,
+      version TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      changed TEXT NOT NULL,
+      actor TEXT
+    ) STRICT;
+    CREATE INDEX changes_by_scope ON task_changes(cwd, revision);
+
+    CREATE TRIGGER log_insert AFTER INSERT ON tasks BEGIN
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version, author, actor)
+        VALUES ('ad', new.id, new.cwd, new.created, new.description, new.uuid, new.version,
+                new.author, task_actor());
+    END;
+    CREATE TRIGGER log_delete AFTER DELETE ON tasks BEGIN
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version, author, actor)
+        VALUES ('rm', old.id, old.cwd, old.created, old.description, old.uuid, old.version,
+                old.author, task_actor());
+    END;
+    CREATE TRIGGER tasks_version AFTER UPDATE OF description, cwd, id ON tasks
+    WHEN new.description IS NOT old.description OR new.cwd IS NOT old.cwd
+      OR new.id IS NOT old.id BEGIN
+      -- Record the old location before publishing the new one.
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version, author, actor)
+        SELECT 'rm', old.id, old.cwd, old.created, old.description, old.uuid, old.version,
+               old.author, task_actor()
+        WHERE new.cwd IS NOT old.cwd OR new.id IS NOT old.id;
+
+      UPDATE tasks SET version = lower(hex(randomblob(16))) WHERE rowid = new.rowid;
+      -- Read the refreshed version from tasks, since new.version is still the old token.
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version, author, actor)
+        SELECT CASE WHEN new.cwd IS NOT old.cwd OR new.id IS NOT old.id
+                    THEN 'ad' ELSE 'ed' END,
+               id, cwd, created, description, uuid, version, author, task_actor()
+        FROM tasks WHERE rowid = new.rowid;
+    END;
+    CREATE UNIQUE INDEX global_id ON tasks(id) WHERE cwd IS NULL;
+
+    CREATE VIRTUAL TABLE task_search USING fts5(
+      description, content='tasks', content_rowid='rowid'
+    );
+    CREATE TRIGGER tasks_insert AFTER INSERT ON tasks BEGIN
+      INSERT INTO task_search(rowid, description)
+        VALUES (new.rowid, new.description);
+    END;
+    CREATE TRIGGER tasks_delete AFTER DELETE ON tasks BEGIN
+      INSERT INTO task_search(task_search, rowid, description)
+        VALUES ('delete', old.rowid, old.description);
+    END;
+    CREATE TRIGGER tasks_update AFTER UPDATE OF description ON tasks BEGIN
+      INSERT INTO task_search(task_search, rowid, description)
+        VALUES ('delete', old.rowid, old.description);
+      INSERT INTO task_search(rowid, description)
+        VALUES (new.rowid, new.description);
+    END;
+    PRAGMA user_version = ${SCHEMA_VERSION};
+  `);
+}
+
+/**
+ * Reject positional arguments before silently ignoring a guard or dry run.
+ *
+ * @param options Named options supplied by the caller.
+ * @param extra Whether unexpected arguments were supplied.
+ * @throws If options are invalid.
+ */
+export function checkOptions(options: object, extra = false): void {
+  if (extra || !options || typeof options !== 'object' || Array.isArray(options)) {
+    throw new TypeError('Expected a named options object');
   }
-  let end = text.length;
-  while (end && /[\r\n]/u.test(text.charAt(end - 1))) {
-    end--;
-  }
-  return text.slice(0, end);
 }
 
 /**
@@ -40,6 +163,78 @@ export function write<T>(db: DB, action: () => T): T {
     db.exec('ROLLBACK');
     throw error;
   }
+}
+
+/**
+ * Open or initialize the task database.
+ *
+ * @param options Database path and writer identity.
+ * @returns An open SQLite connection.
+ * @throws If the schema version is unsupported.
+ */
+export async function openTaskDatabase(
+  options: TasksOptions = {}
+): Promise<sqlite.DatabaseSync> {
+  checkOptions(options, arguments.length > 1);
+  const {
+    file = databasePath(),
+    author = process.env.T_AUTHOR || process.env.USER,
+  } = options;
+  await mkdir(path.dirname(file), {recursive: true});
+  const db = new Database(file, {timeout: 5000});
+  try {
+    const actor = author?.trim() || null;
+    db.function('task_actor', () => actor);
+    const version = db.prepare('PRAGMA user_version');
+    if (version.get()?.user_version !== SCHEMA_VERSION) {
+      write(db, () => {
+        // Another process may have upgraded while we waited for the lock.
+        const current = version.get()?.user_version as number;
+        if (current === 0 && !db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table'").get()) {
+          initialize(db);
+        } else if (current !== SCHEMA_VERSION) {
+          throw new UnsupportedSchemaError(current, SCHEMA_VERSION);
+        }
+      });
+    }
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+/**
+ * Read the latest change number across all scopes.
+ *
+ * @param db Open task database.
+ * @returns The last revision, or zero for an empty history.
+ */
+export function revision(db: DB): number {
+  // AUTOINCREMENT keeps the high-water mark even after a full prune.
+  return db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'task_changes'")
+    .get()?.seq as number ?? 0;
+}
+
+// eslint-disable-next-line n/no-unsupported-features/node-builtins -- fallback for Node 26.0
+const newUUID = crypto.randomUUIDv7 ?? crypto.randomUUID;
+
+/**
+ * Remove trailing line breaks from a task description.
+ *
+ * @param text Raw description.
+ * @returns Description with embedded line breaks preserved.
+ * @throws If the description is blank.
+ */
+export function clean(text: string): string {
+  if (!text.trim()) {
+    throw new Error('Empty task description');
+  }
+  let end = text.length;
+  while (end && /[\r\n]/u.test(text.charAt(end - 1))) {
+    end--;
+  }
+  return text.slice(0, end);
 }
 
 /**

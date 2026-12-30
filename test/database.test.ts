@@ -1,7 +1,8 @@
 import {ExpiredRevisionError, Tasks, UnsupportedSchemaError} from '@cto.af/tasks';
-import {Query, createList, openTasks} from '#database';
-import {insert, write} from '#storage';
+import {insert, openTaskDatabase, write} from '#storage';
+import {Query} from '#query';
 import assert from 'node:assert/strict';
+import {createList} from '#tasklist';
 import {fixture} from './fixture.ts';
 import {test} from 'node:test';
 
@@ -21,7 +22,7 @@ test('add allocates independent IDs and stores UTC milliseconds', async () => {
 });
 
 test('list filters by scope and breaks timestamp ties by insertion order', async t => {
-  using db = await openTasks({file: ':memory:'});
+  using db = await openTaskDatabase({file: ':memory:'});
   const current = createList(db, process.cwd(), t.signal);
   const global = createList(db, null, t.signal);
   const all = new Query(db, undefined, t.signal);
@@ -42,7 +43,7 @@ test('list filters by scope and breaks timestamp ties by insertion order', async
 });
 
 test('duplicate global IDs roll back the entire write', async t => {
-  using db = await openTasks({file: ':memory:'});
+  using db = await openTaskDatabase({file: ':memory:'});
   const global = createList(db, null, t.signal);
   assert.throws(() => write(db, () => {
     insert(db, null, 'global');
@@ -53,7 +54,7 @@ test('duplicate global IDs roll back the entire write', async t => {
 });
 
 test('search index rolls back with tasks and handles reused IDs', async t => {
-  using db = await openTasks({file: ':memory:'});
+  using db = await openTaskDatabase({file: ':memory:'});
   const global = createList(db, null, t.signal);
   global.add('original');
   assert.throws(() => write(db, () => {
@@ -72,7 +73,7 @@ test('search index rolls back with tasks and handles reused IDs', async t => {
 test('schema starts at four and newer versions are preserved', async t => {
   const {file} = await fixture(t);
   {
-    using db = await openTasks({file});
+    using db = await openTaskDatabase({file});
     assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 4);
     db.exec('PRAGMA user_version = 5');
   }
@@ -85,11 +86,11 @@ test('schema starts at four and newer versions are preserved', async t => {
   };
   await assert.rejects(Tasks.open({file}), unsupported);
   // A second open must still fail if the first left the version intact.
-  await assert.rejects(openTasks({file}), unsupported);
+  await assert.rejects(openTaskDatabase({file}), unsupported);
 });
 
 test('UUIDs are immutable and stale snapshots cannot move tasks', async t => {
-  using db = await openTasks({file: ':memory:'});
+  using db = await openTaskDatabase({file: ':memory:'});
   const current = createList(db, process.cwd(), t.signal);
   const global = createList(db, null, t.signal);
   const original = global.add('initial');
@@ -113,7 +114,7 @@ test('revisions persist snapshots, scopes and moves across connections', async t
   const other = await reader.directory(dir);
   assert.equal(reader.revision(), 0);
   assert.throws(() => reader.global.changes({since: -1}), /Invalid revision/u);
-  using writer = await openTasks({file});
+  using writer = await openTaskDatabase({file});
   write(writer, () => {
     insert(writer, null, 'first');
     writer.exec("UPDATE tasks SET description = 'second'");
@@ -151,7 +152,7 @@ test('revisions persist snapshots, scopes and moves across connections', async t
 });
 
 test('rolled-back writes leave no revisions or task snapshots', async t => {
-  using db = await openTasks({file: ':memory:'});
+  using db = await openTaskDatabase({file: ':memory:'});
   const global = createList(db, null, t.signal);
   const all = new Query(db, undefined, t.signal);
   global.add('original');
@@ -168,7 +169,7 @@ test('rolled-back writes leave no revisions or task snapshots', async t => {
 test('writer identity is connection-local and authors are immutable', async t => {
   const {file} = await fixture(t);
   using first = await Tasks.open({file, author: 'alice'});
-  using second = await openTasks({file, author: 'bob'});
+  using second = await openTaskDatabase({file, author: 'bob'});
   first.global.add('initial');
   assert.throws(() => second.exec("UPDATE tasks SET author = 'bob'"), /immutable/u);
   second.exec("UPDATE tasks SET description = 'edited'");
@@ -186,7 +187,7 @@ test('watch propagates polling errors from invalid JavaScript options', async ()
 test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
   using tasks = await Tasks.open({file, author: 'alice'});
-  using db = await openTasks({file});
+  using db = await openTaskDatabase({file});
   const {global, current} = tasks;
   global.addMany(['original', 'removed']);
   global.edit('0', 'edited');
@@ -219,7 +220,7 @@ test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000
 });
 
 test('SQLite stores integer IDs for both tasks and history', async t => {
-  using db = await openTasks({file: ':memory:'});
+  using db = await openTaskDatabase({file: ':memory:'});
   const global = createList(db, null, t.signal);
   global.addMany(Array.from({length: 11}, () => 'example'));
   assert.equal(global.get('A').id, 'a');
@@ -230,7 +231,7 @@ test('SQLite stores integer IDs for both tasks and history', async t => {
 
 test('a concurrent commit during snapshot is delivered exactly once on resume', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
-  using reader = await openTasks({file});
+  using reader = await openTaskDatabase({file});
   const global = createList(reader, null, t.signal);
   reader.exec('PRAGMA journal_mode = WAL');
   using writer = await Tasks.open({file});
@@ -257,7 +258,7 @@ test('a concurrent commit during snapshot is delivered exactly once on resume', 
 });
 
 test('snapshot releases its savepoint on failure and respects outer transactions', async t => {
-  using db = await openTasks({file: ':memory:'});
+  using db = await openTaskDatabase({file: ':memory:'});
   const global = createList(db, null, t.signal);
   assert.throws(() => global.snapshot({search: '"'}), /unterminated/u);
   assert.equal(db.isTransaction, false);

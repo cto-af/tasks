@@ -1,8 +1,11 @@
 # @cto.af/tasks
 
 Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) for the CLI,
-`src/index.ts` for `Tasks` and public types, and `src/database.ts` for SQLite.
-`TaskList` inherits read methods from `Query`, which also backs `tasks.all`.
+`src/index.ts` for `Tasks`, pruning and public types, and `src/tasklist.ts`
+for single-list operations. `src/storage.ts` owns SQLite connection
+setup, schema and shared helpers.
+`src/query.ts` defines `TaskQuery` and `Query`. `TaskList` inherits its read
+methods from `Query`, which also backs `tasks.all`.
 Use the scoped methods in tests and benchmarks.
 Keep connections private to `Tasks`. The installed `t` runs generated `lib/cli.js`.
 
@@ -53,7 +56,7 @@ Keep connections private to `Tasks`. The installed `t` runs generated `lib/cli.j
 - Prune only a database-wide prefix. SQLite AUTOINCREMENT preserves the
   head across full pruning. Keep live revision metadata in `task_baseline`
   for initial snapshots. Reject expired cursors before emitting a batch.
-- Open writers with `openTasks(file, author)`. It registers SQLite's
+- Open writers with `Tasks.open({file, author})`. It registers SQLite's
   `task_actor()` per connection. The creator `author` is immutable, and
   `actor` identifies each change. CLI precedence is --author, T_AUTHOR, USER.
 - Mutation JSON matches show, using pre-delete snapshots for removals and

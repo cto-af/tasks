@@ -1,11 +1,10 @@
 import {PassThrough, Readable, Writable} from 'node:stream';
-import {insert, write} from '#storage';
+import {insert, openTaskDatabase, write} from '#storage';
 import {readFile, readdir, writeFile} from 'node:fs/promises';
 import {Tasks} from '@cto.af/tasks';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fixture} from './fixture.ts';
-import {openTasks} from '#database';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
@@ -202,7 +201,7 @@ test('compact and ID-only lists skip timestamp conversion', async t => {
 test('stored UTC timestamps use the local offset at each instant', async t => {
   const {file, setEnv} = await fixture(t);
   setEnv('TZ', 'America/Denver');
-  using db = await openTasks({file, author: 'alice'});
+  using db = await openTaskDatabase({file, author: 'alice'});
   write(db, () => {
     insert(db, null, 'after', '2026-03-08T09:00:00.000Z');
     insert(db, null, 'before', '2026-03-08T08:59:59.999Z');
@@ -604,7 +603,7 @@ test('invalid batches and failed inserts leave no tasks or revisions', async t =
   for (const bad of [null, 1, ' ', {}, {description: 'text', id: 0}]) {
     await assert.rejects(run(args, JSON.stringify(['first', bad])), /item 2/u);
   }
-  using db = await openTasks();
+  using db = await openTaskDatabase();
   db.exec(`CREATE TRIGGER fail_second BEFORE INSERT ON tasks WHEN new.id = 1 BEGIN
     SELECT RAISE(ABORT, 'second insert failed');
   END;`);
@@ -671,7 +670,7 @@ test('prune previews all scopes and rejects expired cursors', {timeout: 3000}, a
   await fixture(t);
   await run(['add', '-g', 'old']);
   await run(['add', 'current']);
-  using db = await openTasks();
+  using db = await openTaskDatabase();
   db.exec("UPDATE task_changes SET changed = '2000-01-01T00:00:00.000Z' WHERE revision = 1");
   for (const value of ['-1', '0.5', 'x', '9999999999']) {
     await assert.rejects(run(['prune', '--days', value]), /retention days/u);
