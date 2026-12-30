@@ -37,7 +37,7 @@ test('command options are limited to commands that use them', async () => {
     ['count', '-j'],
     ['show', '-l', '0'],
     ['find', '-q', 'task'],
-    ['rm', '-j', '0'],
+    ['show', '--author', 'test', '0'],
   ]) {
     await assert.rejects(run(args), /unknown option/u);
   }
@@ -174,7 +174,7 @@ test('edit creates and updates tasks only on success', async t => {
   setEnv('EDIT_TEXT', 'new task\n');
   assert.equal(await run(['edit']), ' 1');
   assert.equal(await run([]), ' 0  edited\n 1  new task');
-  assert.equal(await run(['edit', '-gj']), '"0"');
+  assert.equal(await run(['edit', '-gj']), await run(['show', '-gj', '0']));
   assert.equal(await run(['ls', '-g']), ' 0  new task');
 });
 
@@ -203,14 +203,14 @@ test('compact and ID-only lists skip timestamp conversion', async t => {
 test('stored UTC timestamps use the local offset at each instant', async t => {
   const {file, setEnv} = await fixture(t);
   setEnv('TZ', 'America/Denver');
-  using db = await openTasks(file);
+  using db = await openTasks(file, 'alice');
   write(db, () => {
     insert(db, null, 'after', '2026-03-08T09:00:00.000Z');
     insert(db, null, 'before', '2026-03-08T08:59:59.999Z');
   });
   assert.equal(await run(['ls', '-lg']), [
-    ' 1  2026-03-08T01:59:59-07:00  before',
-    ' 0  2026-03-08T03:00:00-06:00  after',
+    ' 1  2026-03-08T01:59:59-07:00  alice  before',
+    ' 0  2026-03-08T03:00:00-06:00  alice  after',
   ].join('\n'));
 });
 
@@ -365,7 +365,7 @@ test('watch streams task changes only in the requested scope', {timeout: 5000}, 
   await run(['edit', '0', 'changed']);
   await run(['rm', '1']);
   await run(['add', 'one\ntwo']);
-  await run(['add', '-g', 'global']);
+  await run(['add', '-g', '--author', 'alice', 'global']);
   await run(['add', '-C', dir, 'other']);
   await t.waitFor(() => {
     assert.ok(local.output() && global.output() && other.output());
@@ -373,7 +373,7 @@ test('watch streams task changes only in the requested scope', {timeout: 5000}, 
   });
   const changes = [' 0  ed  changed', ' 1  rm  remove me', ' 1  ad  one\ntwo'];
   assert.equal(local.output(), `${changes.join('\n')}\n`);
-  assert.match(global.output(), /^ 0 {2}ad {2}\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+05:45 {2}global\0$/u);
+  assert.match(global.output(), /^ 0 {2}ad {2}\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+05:45 {2}alice {2}global\0$/u);
   assert.deepEqual(all.output().split('\0'), [
     ...changes,
     ' 0  ad  global',
@@ -536,4 +536,45 @@ test('changes and watch resume after an exclusive revision', async t => {
   for (const value of ['-1', '1.5', '1e3', '9007199254740992']) {
     await assert.rejects(run(['changes', '--since', value]), /revision/u);
   }
+});
+
+test('mutation JSON preserves the author and records each writer', async t => {
+  const {dir, setEnv} = await fixture(t);
+  setEnv('USER', 'alice');
+  setEnv('T_AUTHOR');
+  const added = await run(['add', '-j', 'first']);
+  assert.equal(added, await run(['show', '-j', '0']));
+  assert.equal(JSON.parse(added).author, 'alice');
+  setEnv('T_AUTHOR', 'CODEX');
+  const edited = await run(['edit', '-j', '0', 'second']);
+  assert.equal(edited, await run(['show', '-j', '0']));
+  assert.equal(JSON.parse(edited).author, 'alice');
+  assert.match(await run(['show', '0']), / {2}alice {2}second$/u);
+  assert.match(await run(['changes', '-l']), / {2}CODEX {2}second$/u);
+  assert.equal(await run(['edit', '-j', '0', 'second']), edited);
+  const moved = await run(['mv', '-j', '--author', 'bob', '0', dir]);
+  assert.equal(moved, await run(['show', '-C', dir, '-j', '0']));
+  assert.equal(await run(['done', '-C', dir, '-j', '0']), moved);
+  assert.match(await run(['changes', '-al']), / {2}CODEX {2}second$/u);
+  const events = (await run(['changes', '-aj'])).split('\n')
+    .map(line => JSON.parse(line));
+  assert.deepEqual(events.map(e => [e.action, e.actor]), [
+    ['ad', 'alice'],
+    ['ed', 'CODEX'],
+    ['rm', 'bob'],
+    ['ad', 'bob'],
+    ['rm', 'CODEX'],
+  ]);
+  assert.ok(events.every(e => e.author === 'alice'));
+});
+
+test('multi-delete JSON returns snapshots in argument order after commit', async t => {
+  const {setEnv} = await fixture(t);
+  setEnv('T_AUTHOR', 'CODEX');
+  const a = JSON.parse(await run(['add', '-gj', 'a']));
+  const b = JSON.parse(await run(['add', '-gj', '--author', 'bob', 'b']));
+  assert.equal(a.author, 'CODEX');
+  assert.equal(b.author, 'bob');
+  await assert.rejects(run(['del', '-gj', '1', '9']), /No task 9/u);
+  assert.deepEqual(JSON.parse(await run(['rm', '-gj', '1', '0'])), [b, a]);
 });

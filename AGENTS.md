@@ -36,7 +36,7 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
 - When migration code is added, test upgrading a temporary copy of each
   supported older fixture to the current schema. Verify `PRAGMA user_version`,
   task identities and contents, SQLite integrity, and FTS5 search results.
-- Schema version 2 uses `PRAGMA user_version`. Until the first release,
+- Schema version 3 uses `PRAGMA user_version`. Until the first release,
   keep upgrades out of the application. Back up and update the user's
   database separately when the schema changes.
 - SQLite triggers append task snapshots to `task_changes` in the same
@@ -44,6 +44,11 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
   records `rm` then `ad`. Changes and watch use exclusive
   `--since` cursors. Watch `--initial` emits current tasks as additions at
   their latest revisions before following changes after the snapshot.
+- Open writers with `openTasks(file, author)`. It registers SQLite's
+  `task_actor()` per connection. The creator `author` is immutable, and
+  `actor` identifies each change. CLI precedence is --author, T_AUTHOR, USER.
+- Mutation JSON matches show, using pre-delete snapshots for removals and
+  an array for multiple IDs. Capture inside the transaction, print after commit.
 - UUIDs survive edits and moves. Use the opaque `version` from a task's
   JSON with `--if-version` when acting on a previously observed task.
 

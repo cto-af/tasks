@@ -1,6 +1,6 @@
 function __cto_tasks_complete
     set -l tokens (commandline -opc)
-    argparse g/global C/directory= q/quiet j/json a/all l/long 0/null initial since= timeout= poll= if-version= ids h/help -- $tokens[2..-1]
+    argparse g/global C/directory= q/quiet j/json a/all l/long 0/null initial since= timeout= poll= author= if-version= ids h/help -- $tokens[2..-1]
     or return
 
     if not set -q argv[1]
@@ -42,10 +42,10 @@ end
 complete -c t -f -a '(__cto_tasks_complete)'
 complete -c t -n '__cto_tasks_command list ls find changes watch count show add edit del done rm mv' -s C -l directory -x -a '(__fish_complete_directories)' -d 'Select a directory'
 complete -c t -n '__cto_tasks_command list ls find changes watch count show add edit del done rm mv' -s g -l global -d 'Use the global list'
-complete -c t -n '__cto_tasks_command list ls find changes watch show add edit mv which' -s j -l json -d 'Print JSON'
+complete -c t -n '__cto_tasks_command list ls find changes watch show add edit del done rm mv which' -s j -l json -d 'Print JSON'
 complete -c t -n '__cto_tasks_command add edit mv' -s q -l quiet -d 'Suppress confirmation output'
 complete -c t -n '__cto_tasks_command list ls find count changes watch' -s a -l all -d 'Include all lists'
-complete -c t -n '__cto_tasks_command list ls find changes watch' -s l -l long -d 'Show timestamps and full descriptions'
+complete -c t -n '__cto_tasks_command list ls find changes watch' -s l -l long -d 'Show timestamps, authors or actors, and full descriptions'
 complete -c t -s h -l help -d 'Show help'
 complete -c t -n '__cto_tasks_command list ls' -l ids -d 'Print IDs only'
 complete -c t -n '__cto_tasks_command changes watch' -s 0 -l null -d 'Terminate records with NUL'
@@ -54,3 +54,4 @@ complete -c t -n '__cto_tasks_command watch' -l poll -x -d 'Polling interval in 
 complete -c t -n '__cto_tasks_command edit del done rm mv' -l if-version -x -d 'Require the version from task JSON'
 complete -c t -n '__cto_tasks_command changes watch' -l since -x -d 'Start after this revision'
 complete -c t -n '__cto_tasks_command watch' -l initial -d 'Print current tasks first'
+complete -c t -n '__cto_tasks_command add edit del done rm mv' -l author -x -d 'Identify the writer'

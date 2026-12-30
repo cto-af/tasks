@@ -25,7 +25,7 @@ t done 0
 | --- | --- |
 | `t`, `t ls`, `t list` | Show the current directory's tasks, oldest first. |
 | `t add [description]` | Print the new ID. Omit the description to read stdin until EOF. |
-| `t show <id>` | Show the full text, creation time and directory. |
+| `t show <id>` | Show the full text, creation time, author and directory. |
 | `t edit` | Open a blank editor to create a task and print its new ID. |
 | `t edit <id> [description]` | Replace the text or open `$EDITOR` (fallbacks are `$VISUAL` and `vi`). |
 | `t del <id>...`, `t done <id>...`, `t rm <id>...` | Remove tasks from the active list. If any ID is missing, keep them all. |
@@ -46,6 +46,25 @@ are preserved. Trailing line breaks are removed and blank tasks are rejected.
 Each list reuses its lowest free base36 ID, starting at `0` and continuing
 through `9`, `a` to `z`, then `10`. Input accepts either case. IDs carry no
 priority or age information. Deleted tasks remain in the change log.
+
+## Authors and mutation results
+
+Tasks keep their original `author` through edits and moves. Change records
+also include `actor`, the writer responsible for that particular event.
+The writer defaults to `$USER`. Set `T_AUTHOR` for a session or use
+`--author <name>` on a single mutation to override both variables.
+These are self-reported names. Unknown identities appear as JSON `null`.
+
+```fish
+t add -j "Review the release notes"
+t edit -j --author CODEX 0 "Review the updated release notes"
+T_AUTHOR=CODEX t done -j 0
+```
+
+With `-j`, add, edit, move and delete print the same task object as
+`t show -j`. You get the committed task after an add, edit or move, and
+its last state before a deletion. Deleting multiple tasks prints a JSON
+array in argument order. A failed transaction prints no results.
 
 ## Conditional changes
 
@@ -105,7 +124,7 @@ current directory. Use `-g` for global tasks, `-C` for another directory or
 
 Each record contains the ID, action and full description, including embedded
 newlines. `ad` and `ed` show the new text. `rm` shows the text at deletion.
-`-l` inserts the creation timestamp after the action. Fields are
+`-l` inserts the creation timestamp and change actor after the action. Fields are
 separated by two spaces. `-0` (`--null`) replaces the final newline with
 a NUL byte. Use `-j` for one JSON object per change, including
 `action`, `cwd`, `revision` and the change timestamp `changed`.
@@ -159,12 +178,14 @@ Terminal output highlights IDs and scopes and dims timestamps. Set
 - `-C, --directory <path>` selects a different working directory.
 - `-a, --all` includes every list for list, find, count, changes and watch. Choose only one
   of these three scope options.
-- `-l, --long` shows creation times and full descriptions for list, find, changes and watch.
+- `-l, --long` shows creation times and full descriptions. List and find show
+  the original author. Changes and watch show who made the change.
+  Unknown names appear as `-`.
   The compact view marks multiline tasks with an ellipsis.
 - `-j, --json` prints full task objects for list, find and show. Global
   tasks have a null `cwd`. Changes and watch print one object per change. Which prints
-  a JSON path. Add, move and edit without an ID print a JSON string ID.
-- `-q, --quiet` suppresses the ID from add, move and edit without an ID.
+  a JSON path. Mutations print the affected tasks as described above.
+- `-q, --quiet` suppresses confirmation output from add, move and edit.
 - `t ls --ids` prints one ID per line.
 
 SQLite stores creation times in UTC. Output uses ISO 8601 with the local
@@ -200,13 +221,22 @@ also generates API documentation, runs ESLint and checks package contents.
 Run `pnpm benchmark` with Node.js 26.9 or newer. The script compiles the
 project and uses `@cto.af/bench` with Node's experimental benchmark runner.
 
-Each in-memory database has two directories and one global list, with
-10 or 1,000 tasks per list. The suite measures ID lookup, full-text search,
-counting and listing tasks by scope, and adding then deleting a task in
-one transaction. The dense
-list has consecutive IDs starting at zero. The other directory has ID 1
-free. Deleting the new row restores the starting state for each iteration.
-These rates exclude disk I/O, CLI startup and output formatting.
+Each database starts with two directories and one global list, with 10 or
+1,000 tasks per list. Each task has an author and one change record.
+
+- Reads cover ID lookup, full-text search, counting and listing by scope.
+- Synchronization covers the latest revision, an idle poll, resuming with
+  one matching change, and replaying directory or database history.
+- Watch startup reads an initial directory snapshot from a temporary
+  SQLite file. Timing includes opening and closing the connection and
+  consuming the snapshot, excluding the polling delay.
+- Writes cover a version-guarded edit, a move to another directory and
+  back, and adding then deleting a task. Dense IDs start at zero with no
+  gaps. The other directory has ID 1 free. Each operation commits in one
+  transaction. The suite clears new history outside each timed batch.
+
+Only watch startup uses a file. Other cases run in memory. All rates
+exclude CLI startup and output formatting.
 
 Successful full local runs compare against and update
 `benchmarks/results.json`. Compare runs on the same machine and Node version.

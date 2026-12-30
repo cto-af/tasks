@@ -65,9 +65,10 @@ export function createProgram(options: ProgramOptions = {}): Command {
 
   const allOption = new Option('-a, --all', 'include all lists')
     .conflicts(['global', 'directory']);
-  const longOption = new Option('-l, --long', 'include timestamps and full text');
+  const longOption = new Option('-l, --long', 'include timestamps, authors and full text');
   const jsonOption = new Option('-j, --json', 'print JSON');
   const versionOption = new Option('--if-version <version>', 'require the version from task JSON');
+  const authorOption = new Option('--author <name>', 'identify the writer (default T_AUTHOR or USER)');
   const quietOption = new Option('-q, --quiet', 'suppress the allocated ID');
 
   function taskCommand(name: string): Command {
@@ -89,13 +90,6 @@ export function createProgram(options: ProgramOptions = {}): Command {
     return plain ? padded : style('cyan', padded);
   }
 
-  function confirm({quiet, json}: View, id: number): void {
-    if (!quiet) {
-      const value = id.toString(36);
-      printLine(json ? JSON.stringify(value) : formatId(value));
-    }
-  }
-
   interface View extends ScopeOptions {
     all?: boolean;
     long?: boolean;
@@ -104,6 +98,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     json?: boolean;
     quiet?: boolean;
     ifVersion?: string;
+    author?: string;
   }
 
   function display(tasks: Task[], opts: View, single = false): void {
@@ -118,7 +113,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       printLine(JSON.stringify(single ? rows[0] : rows));
       return;
     }
-    for (const {id, cwd, created, description} of tasks) {
+    for (const {id, cwd, created, author, description} of tasks) {
       const value = id.toString(36);
       if (opts.ids) {
         printLine(value);
@@ -130,7 +125,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       }
       if (opts.long) {
         zone ??= Temporal.Now.timeZoneId();
-        fields.push(style('dim', localTime(created, zone)), description);
+        fields.push(style('dim', localTime(created, zone)), author ?? '-', description);
       } else {
         fields.push(description.replace(/[\r\n].*$/su, ' …'));
       }
@@ -156,6 +151,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
         ...task,
         id,
         action,
+        actor: change.actor,
         created,
         changed,
         revision: change.revision,
@@ -164,7 +160,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     const fields = [formatId(id, opts.null), action];
     if (opts.long) {
       const created = localTime(task.created, Temporal.Now.timeZoneId());
-      fields.push(opts.null ? created : style('dim', created));
+      fields.push(opts.null ? created : style('dim', created), change.actor ?? '-');
     }
     fields.push(task.description);
     return fields.join('  ') + end;
@@ -173,7 +169,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
   function changeCommand(name: string): Command {
     return taskCommand(name)
       .addOption(allOption)
-      .addOption(longOption)
+      .option('-l, --long', 'include timestamps, actors and full text')
       .addOption(jsonOption)
       .option('-0, --null', 'terminate records with a NUL byte')
       .option('--since <revision>', 'start after this revision', parseRevision);
@@ -296,14 +292,29 @@ export function createProgram(options: ProgramOptions = {}): Command {
       display([task], {...opts, all: true, long: true}, true);
     });
 
+  function confirm(opts: View, tasks: Task[], printId = false): void {
+    if (opts.quiet) {
+      return;
+    }
+    if (opts.json) {
+      display(tasks, opts, tasks.length === 1);
+    } else if (printId) {
+      for (const task of tasks) {
+        printLine(formatId(task.id.toString(36)));
+      }
+    }
+  }
+
   async function add(opts: View, text: string): Promise<void> {
     const description = clean(text);
     const cwd = await scope(opts);
-    using db = await openTasks();
-    confirm(opts, write(db, () => insert(db, cwd, description)));
+    using db = await openTasks(undefined, opts.author);
+    const task = write(db, () => get(db, cwd, insert(db, cwd, description)));
+    confirm(opts, [task], true);
   }
 
   taskCommand('add [description]').description('Add a task from an argument or stdin')
+    .addOption(authorOption)
     .addOption(quietOption)
     .addOption(jsonOption)
     .action(async (text: string | undefined, opts: View) => {
@@ -313,29 +324,30 @@ export function createProgram(options: ProgramOptions = {}): Command {
   taskCommand('del <ids...>')
     .alias('done')
     .alias('rm')
-    .description('Remove tasks permanently')
+    .description('Remove tasks')
+    .addOption(authorOption)
+    .addOption(jsonOption)
     .addOption(versionOption)
     .action(async (values: string[], opts: View) => {
-      using db = await openTasks();
+      using db = await openTasks(undefined, opts.author);
       const cwd = await scope(opts);
       if (opts.ifVersion !== undefined && values.length !== 1) {
         throw new Error('--if-version requires exactly one task ID');
       }
-      write(db, () => {
+      const removed = write(db, () => {
         const remove = db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?');
-        for (const id of values.map(parseId)) {
-          if (opts.ifVersion !== undefined) {
-            get(db, cwd, id, opts.ifVersion);
-          }
-          if (!remove.run(cwd, id).changes) {
-            throw new Error(`No task ${id.toString(36)} in this list`);
-          }
-        }
+        return values.map(parseId).map(id => {
+          const task = get(db, cwd, id, opts.ifVersion);
+          remove.run(cwd, id);
+          return task;
+        });
       });
+      confirm(opts, removed);
     });
 
   taskCommand('edit [id] [description]')
     .description('Edit a task or open $EDITOR to create one without an ID')
+    .addOption(authorOption)
     .addOption(quietOption)
     .addOption(jsonOption)
     .addOption(versionOption)
@@ -352,33 +364,38 @@ export function createProgram(options: ProgramOptions = {}): Command {
         await add(opts, await edit('', streams));
         return;
       }
-      using db = await openTasks();
+      using db = await openTasks(undefined, opts.author);
       const cwd = await scope(opts);
       const id = parseId(value);
       const task = get(db, cwd, id, opts.ifVersion);
       const description = clean(text ?? await edit(task.description, streams));
-      const result = db.prepare(`UPDATE tasks SET description = ?
-        WHERE uuid = ? AND version = ?`)
-        .run(description, task.uuid, task.version);
-      if (!result.changes) {
-        throw new Error('Task changed during editing');
-      }
+      const updated = write(db, () => {
+        const result = db.prepare(`UPDATE tasks SET description = ?
+          WHERE uuid = ? AND version = ?`)
+          .run(description, task.uuid, task.version);
+        if (!result.changes) {
+          throw new Error('Task changed during editing');
+        }
+        return get(db, cwd, id);
+      });
+      confirm(opts, [updated]);
     });
 
   taskCommand('mv <id> <dir>').description('Move to another directory and print the new ID')
+    .addOption(authorOption)
     .addOption(quietOption)
     .addOption(jsonOption)
     .addOption(versionOption)
     .action(async (value: string, dir: string, opts: View) => {
-      using db = await openTasks();
+      using db = await openTasks(undefined, opts.author);
       const cwd = await scope(opts);
       const target = await directory(dir);
       const id = parseId(value);
       const next = write(db, () => {
         const task = get(db, cwd, id, opts.ifVersion);
-        return move(db, task, target);
+        return get(db, target, move(db, task, target));
       });
-      confirm(opts, next);
+      confirm(opts, [next], true);
     });
 
   return program;

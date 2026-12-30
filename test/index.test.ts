@@ -87,14 +87,14 @@ test('search index rolls back with tasks and handles reused IDs', async () => {
   assert.equal(list(db, null, 'replacement')[0]?.id, 0);
 });
 
-test('schema starts at two and newer versions are preserved', async t => {
+test('schema starts at three and newer versions are preserved', async t => {
   const {file} = await fixture(t);
   {
     using db = await openTasks(file);
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 2);
-    db.exec('PRAGMA user_version = 3');
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 3);
+    db.exec('PRAGMA user_version = 4');
   }
-  const unsupported = /Unsupported task database schema version: 3/u;
+  const unsupported = /Unsupported task database schema version: 4/u;
   await assert.rejects(openTasks(file), unsupported);
   // A second open must still fail if the first left the version intact.
   await assert.rejects(openTasks(file), unsupported);
@@ -241,4 +241,15 @@ test('watch follows writes during snapshot and replay without gaps', {timeout: 3
     assert.deepEqual(events, [[start + 1, 'before'], [start + 2, 'after']]);
     db.exec('DELETE FROM tasks');
   }
+});
+
+test('writer identity is connection-local and authors are immutable', async t => {
+  const {file} = await fixture(t);
+  using first = await openTasks(file, 'alice');
+  using second = await openTasks(file, 'bob');
+  write(first, () => insert(first, null, 'initial'));
+  assert.throws(() => second.exec("UPDATE tasks SET author = 'bob'"), /immutable/u);
+  second.exec("UPDATE tasks SET description = 'edited'");
+  assert.equal(get(second, null, 0).author, 'alice');
+  assert.deepEqual(changes(first, null, 0).map(e => e.actor), ['alice', 'bob']);
 });

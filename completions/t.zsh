@@ -5,6 +5,7 @@ _tasks_complete() {
     case "$words[i]" in
       -g|--global) scope+=(-g) ;;
       -C|--directory) scope+=(-C "$words[++i]") ;;
+      --author|--if-version) ((i++)) ;;
       -*) ;;
       *) cmd=${cmd:-$words[i]} ;;
     esac

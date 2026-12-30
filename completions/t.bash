@@ -6,6 +6,7 @@ _tasks_complete() {
     case "$arg" in
       -g|--global) scope+=(-g) ;;
       -C|--directory) scope+=(-C "${COMP_WORDS[++i]}") ;;
+      --author|--if-version) ((i++)) ;;
       -*) ;;
       *) command=${command:-$arg} ;;
     esac

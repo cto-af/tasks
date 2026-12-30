@@ -17,13 +17,16 @@ export interface Task {
 
   /** Opaque token replaced on each edit or move. */
   readonly version: string;
+
+  /** Original creator, or null when unknown. */
+  readonly author: string | null;
   id: number;
   cwd: string | null;
   created: string;
   description: string;
 }
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 // eslint-disable-next-line n/no-unsupported-features/node-builtins -- fallback for Node 26.0
 const newUUID = crypto.randomUUIDv7 ?? crypto.randomUUID;
 
@@ -50,11 +53,16 @@ function initialize(db: DB): void {
       description TEXT NOT NULL,
       uuid TEXT NOT NULL UNIQUE,
       version TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+      author TEXT,
       UNIQUE(cwd, id)
     ) STRICT;
     CREATE TRIGGER tasks_identity BEFORE UPDATE OF uuid ON tasks
     WHEN new.uuid IS NOT old.uuid BEGIN
       SELECT RAISE(ABORT, 'Task UUID is immutable');
+    END;
+    CREATE TRIGGER tasks_author BEFORE UPDATE OF author ON tasks
+    WHEN new.author IS NOT old.author BEGIN
+      SELECT RAISE(ABORT, 'Task author is immutable');
     END;
     CREATE TABLE task_changes (
       revision INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,32 +73,37 @@ function initialize(db: DB): void {
       created TEXT NOT NULL,
       description TEXT NOT NULL,
       uuid TEXT NOT NULL,
-      version TEXT NOT NULL
+      version TEXT NOT NULL,
+      author TEXT,
+      actor TEXT
     ) STRICT;
     CREATE INDEX changes_by_scope ON task_changes(cwd, revision);
 
     CREATE TRIGGER log_insert AFTER INSERT ON tasks BEGIN
-      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version)
-        VALUES ('ad', new.id, new.cwd, new.created, new.description, new.uuid, new.version);
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version, author, actor)
+        VALUES ('ad', new.id, new.cwd, new.created, new.description, new.uuid, new.version,
+                new.author, task_actor());
     END;
     CREATE TRIGGER log_delete AFTER DELETE ON tasks BEGIN
-      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version)
-        VALUES ('rm', old.id, old.cwd, old.created, old.description, old.uuid, old.version);
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version, author, actor)
+        VALUES ('rm', old.id, old.cwd, old.created, old.description, old.uuid, old.version,
+                old.author, task_actor());
     END;
     CREATE TRIGGER tasks_version AFTER UPDATE OF description, cwd, id ON tasks
     WHEN new.description IS NOT old.description OR new.cwd IS NOT old.cwd
       OR new.id IS NOT old.id BEGIN
       -- Record the old location before publishing the new one.
-      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version)
-        SELECT 'rm', old.id, old.cwd, old.created, old.description, old.uuid, old.version
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version, author, actor)
+        SELECT 'rm', old.id, old.cwd, old.created, old.description, old.uuid, old.version,
+               old.author, task_actor()
         WHERE new.cwd IS NOT old.cwd OR new.id IS NOT old.id;
 
       UPDATE tasks SET version = lower(hex(randomblob(16))) WHERE rowid = new.rowid;
       -- Read the refreshed version from tasks, since new.version is still the old token.
-      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version)
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version, author, actor)
         SELECT CASE WHEN new.cwd IS NOT old.cwd OR new.id IS NOT old.id
                     THEN 'ad' ELSE 'ed' END,
-               id, cwd, created, description, uuid, version
+               id, cwd, created, description, uuid, version, author, task_actor()
         FROM tasks WHERE rowid = new.rowid;
     END;
     CREATE UNIQUE INDEX global_id ON tasks(id) WHERE cwd IS NULL;
@@ -140,15 +153,19 @@ export function write<T>(db: DB, action: () => T): T {
  * Open or initialize the task database.
  *
  * @param file Database path.
+ * @param author Writer for this connection. Defaults to T_AUTHOR or USER.
  * @returns An open SQLite connection.
  * @throws If the schema version is unsupported.
  */
 export async function openTasks(
-  file = databasePath()
+  file = databasePath(),
+  author = process.env.T_AUTHOR || process.env.USER
 ): Promise<sqlite.DatabaseSync> {
   await mkdir(path.dirname(file), {recursive: true});
   const db = new Database(file, {timeout: 5000});
   try {
+    const actor = author?.trim() || null;
+    db.function('task_actor', () => actor);
     const version = db.prepare('PRAGMA user_version');
     if (version.get()?.user_version !== SCHEMA_VERSION) {
       write(db, () => {
@@ -265,7 +282,8 @@ export function insert(
   created = Temporal.Now.instant().toString({fractionalSecondDigits: 3})
 ): number {
   const id = nextId(db, cwd);
-  db.prepare('INSERT INTO tasks (id, cwd, created, description, uuid) VALUES (?, ?, ?, ?, ?)')
+  db.prepare(`INSERT INTO tasks (id, cwd, created, description, uuid, author)
+    VALUES (?, ?, ?, ?, ?, task_actor())`)
     .run(id, cwd, created, description, newUUID());
   return id;
 }
@@ -314,6 +332,8 @@ export interface WatchOptions {
 }
 
 export interface TaskChange {
+  /** Identity responsible for this change, or null when unknown. */
+  actor: string | null;
   revision: number;
   changed: string;
   action: 'ad' | 'rm' | 'ed';
@@ -349,9 +369,10 @@ function readChanges(
     SELECT * FROM task_changes WHERE ${filter} ORDER BY revision
   `);
   const rows = query.all(...(cwd === undefined ? [cursor] : [cursor, cwd]));
-  return rows.map(({revision: rev, changed, action, ...task}) => ({
+  return rows.map(({revision: rev, changed, action, actor, ...task}) => ({
     revision: rev,
     changed,
+    actor,
     action: initial ? 'ad' : action,
     task,
   })) as unknown as TaskChange[];
