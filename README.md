@@ -152,7 +152,7 @@ const project = tasks.current;
 const task = project.add('Review the parser');
 const updated = project.edit(task, 'Review the parser and lexer');
 const moved = project.move(updated, tasks.global);
-tasks.global.remove(moved.id, {ifVersion: moved.version});
+tasks.global.remove(moved);
 ```
 
 - `tasks.current` captures the working directory when you call `Tasks.open()`.
@@ -161,12 +161,23 @@ tasks.global.remove(moved.id, {ifVersion: moved.version});
 - `tasks.all` is a read-only view across lists. Every view supports
   `count()`, `list()`, `find(query)`, `changes({since})` and `watch(options)`.
   Use `tasks.revision()` and `tasks.prune()` for database-wide operations.
-- A single `TaskList` also supports `get(id)`, `add(text)`, `edit(task, text)`,
-  `move(task, destination)` and `remove(id, {ifVersion})`. Edits and moves
-  check the original task's identity and version. Move between lists on the
-  same instance. Both `get` and `remove` accept an optional `{ifVersion}` guard.
-- `addMany(texts)` and `removeMany(ids)` are atomic and return tasks in input
+- A single `TaskList` also supports `get(id)`, `add(text)`, `edit(ref, text)`,
+  `move(ref, destination)` and `remove(ref)`. Move between lists on the
+  same instance.
+- `addMany(texts)` and `removeMany(refs)` are atomic and return tasks in input
   order. Removals return the task state immediately before deletion.
+
+**Pass a task snapshot to protect a decision you made earlier.** A
+`TaskRef` is a base36 ID or a snapshot containing `cwd`, `id`, `uuid` and
+`version`. The list checks the snapshot inside the write transaction, even
+when moving a task to its current list. If the task changed, disappeared,
+or had its ID reused, the operation throws `VersionConflictError`.
+A snapshot from another scope is rejected. A single conflict rolls back
+the entire batch, which can contain both IDs and snapshots.
+
+A bare ID targets the current occupant of that ID. To supply a saved
+version explicitly, pass `{ifVersion}` to `get`, `edit`, `move` or `remove`
+as the final argument. An explicit guard cannot override a stale snapshot.
 
 All views and watchers share one connection, including when you pass
 `{file: ':memory:'}`. Leaving the `using` block or calling `tasks.close()`
@@ -176,8 +187,34 @@ accept a database from `openTasks()` remain available.
 Pass optional settings by name. For example, `tasks.prune({dryRun: true})`
 previews pruning with the default retention period. Both `Tasks.open()`
 and `openTasks()` accept `{file, author}`. With the lower-level API, use
-`list(db, cwd, {search})` for full-text search and
+`find(db, cwd, query)` for full-text search and
 `prune(db, {days: 90, dryRun: true})` to preview a 90-day retention period.
+
+### Queries and change streams
+
+Use the same view to query a list, replay its history, and follow changes.
+`view.find(query)` is shorthand for `view.list({search: query})`.
+`changes({since})` returns a finite array. `watch({since})` replays the
+same records and continues with live changes in revision order.
+
+```ts
+using tasks = await Tasks.open({file: ':memory:'});
+const view = tasks.current;
+const since = tasks.revision();
+view.add('Review parser');
+const matches = view.find('parser');
+const history = view.changes({since});
+
+for await (const event of view.watch({since})) {
+  console.log(event.action, event.task.description);
+  break;
+}
+```
+
+The lower-level `watch(db, cwd, options)` now takes the same open connection
+and scope as `changes(db, cwd, options)`. Pass the file to `openTasks({file})`
+instead of passing it to `watch`. Keep the connection open while iterating.
+Ending a stream leaves the connection available for other operations.
 
 ### Handling errors
 
@@ -187,7 +224,7 @@ distinguish them. All four extend `TaskError`.
 | Error | Details |
 | --- | --- |
 | `TaskNotFoundError` | No task occupies `id` in `cwd`. |
-| `VersionConflictError` | For `id` in `cwd`, compare `expected` with `actual`. The latter is null if the task disappeared during editing. |
+| `VersionConflictError` | For `id` in `cwd`, compare `expected` with `actual`. The latter is null if the reviewed task disappeared. |
 | `UnsupportedSchemaError` | The database schema version is `actual`. The library supports `supported`. |
 | `ExpiredRevisionError` | The requested `since` cursor predates the `minimum` retained cursor. |
 

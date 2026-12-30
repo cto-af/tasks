@@ -1,4 +1,4 @@
-import {ExpiredRevisionError, TaskError, TaskNotFoundError, Tasks, UnsupportedSchemaError, VersionConflictError, add, addMany, changes, count, databasePath, edit, get, list, move, openTasks, prune, remove, removeMany, revision, watch} from '@cto.af/tasks';
+import {ExpiredRevisionError, TaskError, TaskNotFoundError, Tasks, UnsupportedSchemaError, VersionConflictError, add, addMany, changes, count, databasePath, edit, find, get, list, move, openTasks, prune, remove, removeMany, revision, watch} from '@cto.af/tasks';
 import {insert, write} from '#storage';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
@@ -128,8 +128,8 @@ test('watch reports committed changes from another connection', {timeout: 3000},
   using db = await openTasks({file});
   write(db, () => insert(db, null, 'original'));
   const controller = new AbortController();
-  const stream = watch(null, {
-    file,
+  using reader = await openTasks({file});
+  const stream = watch(reader, null, {
     poll: 5,
     signal: AbortSignal.any([controller.signal, t.signal]),
     onReady() {
@@ -225,14 +225,13 @@ test('rolled-back writes leave no revisions or task snapshots', async () => {
 test('watch follows writes during snapshot and replay without gaps', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
   using db = await openTasks({file});
-  await assert.rejects(watch(null, {file, initial: true, since: 0}).next(), /Cannot combine/u);
+  await assert.rejects(watch(db, null, {initial: true, since: 0}).next(), /Cannot combine/u);
   for (const initial of [true, false]) {
     const start = revision(db);
     const options = initial ? {initial} : {since: start};
     write(db, () => insert(db, null, 'before'));
-    const stream = watch(null, {
+    const stream = watch(db, null, {
       ...options,
-      file,
       poll: 5,
       signal: t.signal,
       onReady() {
@@ -270,14 +269,15 @@ test('aborting during replay stops before the next buffered change', async t => 
     insert(db, null, 'second');
   });
   const controller = new AbortController();
-  const stream = watch(null, {file, since: 0, signal: controller.signal});
+  const stream = watch(db, null, {since: 0, signal: controller.signal});
   assert.equal((await stream.next()).value.task.description, 'first');
   controller.abort();
   assert.equal((await stream.next()).done, true);
 });
 
 test('watch propagates polling errors from invalid JavaScript options', async () => {
-  const stream = watch(null, {file: ':memory:', signal: Object.create(null)});
+  using db = await openTasks({file: ':memory:'});
+  const stream = watch(db, null, {signal: Object.create(null)});
   await assert.rejects(stream.next(), {code: 'ERR_INVALID_ARG_TYPE'});
 });
 
@@ -314,7 +314,7 @@ test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000
     since: 3,
     minimum: 4,
   });
-  const stream = watch(null, {file, initial: true, signal: t.signal, poll: 5});
+  const stream = watch(db, null, {initial: true, signal: t.signal, poll: 5});
   assert.deepEqual((await stream.next()).value, {...last, action: 'ad'});
   move(db, get(db, null, '0'), '/other');
   assert.equal((await stream.next()).value.revision, 5);
@@ -323,7 +323,7 @@ test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000
   assert.equal(prune(db, {days: 0}), 2);
   assert.equal(db.prepare('SELECT count(*) AS n FROM task_baseline').get()?.n, 1);
   assert.equal(list(db, '/other', {search: 'edited'}).length, 1);
-  const all = watch(undefined, {file, initial: true, signal: t.signal});
+  const all = watch(db, undefined, {initial: true, signal: t.signal});
   assert.equal((await all.next()).value.revision, 6);
   await all.return(undefined);
   db.exec('DELETE FROM tasks');
@@ -334,8 +334,8 @@ test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000
 test('watch reports history lost between polls', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
   using db = await openTasks({file});
-  const stream = watch(null, {
-    file,
+  using reader = await openTasks({file});
+  const stream = watch(reader, null, {
     poll: 5,
     signal: t.signal,
     onReady() {
@@ -602,3 +602,113 @@ test('SQLite stores integer IDs for both tasks and history', async () => {
     UNION ALL SELECT id FROM task_changes WHERE id = 10`);
   assert.deepEqual(query.all().map(row => row.id), [10, 10]);
 });
+
+test('snapshot guards reject stale and reused IDs even for no-op moves', async t => {
+  const {file} = await fixture(t);
+  using reader = await Tasks.open({file});
+  using writer = await Tasks.open({file});
+  const view = reader.current;
+  const original = view.add('original');
+  const updated = writer.current.edit(original.id, 'updated');
+  const head = reader.revision();
+  assert.throws(() => view.move(original, view), VersionConflictError);
+  assert.throws(() => view.remove(original), VersionConflictError);
+  const guard = {ifVersion: original.version};
+  assert.throws(() => view.move(updated.id, view, guard), VersionConflictError);
+  assert.throws(() => view.edit(updated.id, 'lost', guard), VersionConflictError);
+  assert.throws(() => view.remove(updated, guard), VersionConflictError);
+  assert.throws(() => reader.global.remove(updated), /different list/u);
+  assert.deepEqual(view.move(updated, view), updated);
+  assert.equal(reader.revision(), head);
+  assert.deepEqual(view.remove(updated), updated);
+  assert.throws(() => view.remove(updated), {
+    constructor: VersionConflictError,
+    actual: null,
+  });
+  const replacement = view.add('updated');
+  assert.equal(replacement.id, updated.id);
+  const wrongIdentity = {...replacement, uuid: updated.uuid};
+  assert.throws(() => view.remove(wrongIdentity), VersionConflictError);
+  assert.throws(() => view.move(wrongIdentity, view), VersionConflictError);
+  assert.deepEqual(view.get(replacement.id), replacement);
+});
+
+test('batch removal accepts mixed references and rolls back on conflicts', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  const view = tasks.global;
+  const first = view.add('first');
+  const second = view.add('second');
+  const updated = view.edit(second, 'updated');
+  const head = tasks.revision();
+  assert.throws(() => view.removeMany([first, second]), VersionConflictError);
+  assert.equal(tasks.revision(), head);
+  assert.deepEqual(view.list(), [first, updated]);
+  assert.deepEqual(view.find('first'), [first]);
+  assert.deepEqual(view.removeMany([updated, first.id]), [updated, first]);
+  assert.equal(view.count(), 0);
+});
+
+test('standalone watch shares its in-memory database and leaves it open', {timeout: 3000}, async t => {
+  using db = await openTasks({file: ':memory:'});
+  const task = add(db, null, 'parser');
+  const options = {since: 0, poll: 5, signal: t.signal};
+  const stream = watch(db, null, options);
+  const replay = await stream.next();
+  assert.deepEqual(replay.value, changes(db, null, options)[0]);
+  add(db, process.cwd(), 'unrelated');
+  const updated = edit(db, task, 'revised parser');
+  const live = await stream.next();
+  assert.equal(live.value.task.version, updated.version);
+  await stream.return(undefined);
+  assert.deepEqual(find(db, null, 'revised'), [updated]);
+});
+
+for (const memory of [true, false]) {
+  const kind = memory ? 'in memory' : 'on disk';
+  test(`scoped queries, replay and live events agree ${kind}`, {timeout: 5000}, async t => {
+    const {dir, file} = await fixture(t);
+    using tasks = await Tasks.open({file: memory ? ':memory:' : file});
+    using writer = memory ? null : await Tasks.open({file});
+    const other = await tasks.directory(dir);
+    const lists = [tasks.current, tasks.global, other];
+    tasks.current.add('before cursor');
+    const since = tasks.revision();
+    for (const view of lists) {
+      view.add('matching');
+    }
+    const streams = [
+      {view: tasks.current, actions: ['rm']},
+      {view: tasks.global, actions: ['ad']},
+      {view: other, actions: ['rm']},
+      {view: tasks.all, actions: ['rm', 'ad', 'rm']},
+    ].map(({view, actions}) => ({
+      view,
+      actions,
+      stream: view.watch({since, poll: 5, signal: t.signal}),
+    }));
+    for (const {view, stream} of streams) {
+      const matches = view.find('matching');
+      assert.deepEqual(view.list({search: 'matching'}), matches);
+      assert.equal(view.count(), view.list().length);
+      const history = view.changes({since});
+      const ids = history.map(event => event.task.uuid);
+      assert.deepEqual(matches.map(task => task.uuid), ids);
+      for (const event of history) {
+        assert.deepEqual((await stream.next()).value, event);
+      }
+    }
+
+    const cursor = tasks.revision();
+    const source = writer ?? tasks;
+    source.current.move('1', source.global);
+    (await source.directory(dir)).remove('0');
+    for (const {view, stream, actions} of streams) {
+      const expected = view.changes({since: cursor});
+      assert.deepEqual(expected.map(event => event.action), actions);
+      for (const event of expected) {
+        assert.deepEqual((await stream.next()).value, event);
+      }
+      await stream.return(undefined);
+    }
+  });
+}

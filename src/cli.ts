@@ -10,6 +10,7 @@ import {
   milliseconds,
   parseBatch,
   parseRevision,
+  queryScope,
   scope,
 } from './utils.js';
 import {type Task, type TaskChange, Tasks, databasePath} from './index.js';
@@ -144,7 +145,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
 
   async function query(opts: View, search?: string): Promise<void> {
     using tasks = await Tasks.open();
-    const view = opts.all ? tasks.all : await scope(tasks, opts);
+    const view = await queryScope(tasks, opts);
     const wrap = search === undefined && !opts.json && !opts.ids &&
       stdout.isTTY && stdout.columns ?
       await listWrapper(stdout.columns) :
@@ -191,7 +192,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .description('Print retained changes after an optional revision')
     .action(async (opts: View & {since?: number}) => {
       using tasks = await Tasks.open();
-      const view = opts.all ? tasks.all : await scope(tasks, opts);
+      const view = await queryScope(tasks, opts);
       for (const change of view.changes(opts)) {
         if (!stdout.write(changeRecord(change, opts))) {
           await once(stdout, 'drain');
@@ -214,7 +215,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
         return;
       }
       using tasks = await Tasks.open();
-      const view = opts.all ? tasks.all : await scope(tasks, opts);
+      const view = await queryScope(tasks, opts);
       const closed = new AbortController();
       const signals = [closed.signal];
       if (options.signal) {
@@ -303,7 +304,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(allOption)
     .action(async (opts: View) => {
       using tasks = await Tasks.open();
-      const view = opts.all ? tasks.all : await scope(tasks, opts);
+      const view = await queryScope(tasks, opts);
       printLine(String(view.count()));
     });
 
@@ -404,7 +405,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       using tasks = await Tasks.open(opts);
       const view = await scope(tasks, opts);
       const target = await tasks.directory(dir);
-      const next = view.move(view.get(value, opts), target);
+      const next = view.move(value, target, opts);
       confirm(opts, [next], true);
     });
 

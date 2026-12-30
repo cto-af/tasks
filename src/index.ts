@@ -37,6 +37,9 @@ export interface Task {
   readonly description: string;
 }
 
+/** A base36 ID, or a reviewed task carrying its own concurrency guard. */
+export type TaskRef = string | Pick<Task, 'cwd' | 'id' | 'uuid' | 'version'>;
+
 const SCHEMA_VERSION = 4;
 const {data: ctoafData} = envPaths('@cto.af');
 
@@ -158,7 +161,7 @@ export interface ListOptions {
 }
 
 export interface VersionOptions {
-  /** Require this version before reading or removing a task. */
+  /** Require this version before reading or mutating a task. */
   ifVersion?: string;
 }
 
@@ -285,6 +288,22 @@ export function list(
   return query.all(...params).map(snapshot);
 }
 
+/**
+ * Search task descriptions in creation order.
+ *
+ * @param db Open task database.
+ * @param cwd Directory or null for global tasks. Use undefined for all lists.
+ * @param query SQLite FTS5 expression.
+ * @returns Matching tasks.
+ */
+export function find(
+  db: DB,
+  cwd: string | null | undefined,
+  query: string
+): Task[] {
+  return list(db, cwd, {search: query});
+}
+
 function getByNumber(
   db: DB,
   cwd: string | null,
@@ -358,6 +377,49 @@ export function addMany(
   }));
 }
 
+interface Mutation {
+  cwd: string | null;
+  ref: TaskRef;
+  options?: VersionOptions | undefined;
+}
+
+// Resolve inside the write transaction, including for no-op mutations.
+function resolveTarget(
+  db: DB,
+  {cwd, ref, options = {}}: Mutation,
+  message?: string
+): {id: number; task: Task} {
+  checkOptions(options);
+  if (typeof ref !== 'object' || !ref) {
+    const id = parseId(ref);
+    return {id, task: getByNumber(db, cwd, id, options)};
+  }
+  if (ref.cwd !== cwd) {
+    throw new Error('Task belongs to a different list');
+  }
+  const id = parseId(ref.id);
+  const row = db.prepare('SELECT * FROM tasks WHERE cwd IS ? AND id = ?').get(cwd, id);
+  if (row?.uuid !== ref.uuid || row.version !== ref.version) {
+    const actual = (row?.version as string | undefined) ?? null;
+    throw new VersionConflictError(ref, actual, message ? {message} : {});
+  }
+  if (options.ifVersion !== undefined && options.ifVersion !== ref.version) {
+    const expected = {cwd, id: ref.id, version: options.ifVersion};
+    throw new VersionConflictError(expected, ref.version);
+  }
+  return {id, task: snapshot(row)};
+}
+
+function editInList(db: DB, source: Mutation, description: string): Task {
+  const text = clean(description);
+  return write(db, () => {
+    const {id, task} = resolveTarget(db, source, 'Task changed during editing');
+    db.prepare('UPDATE tasks SET description = ? WHERE uuid = ?')
+      .run(text, task.uuid);
+    return getByNumber(db, source.cwd, id);
+  });
+}
+
 /**
  * Update the reviewed task after the editor has finished.
  *
@@ -365,72 +427,66 @@ export function addMany(
  * @param task Previously read task.
  * @param description Replacement text.
  * @returns The updated task with its current version.
- * @throws If the task changed during editing.
  */
 export function edit(db: DB, task: Task, description: string): Task {
-  const text = clean(description);
-  const id = parseId(task.id);
-  return write(db, () => {
-    const result = db.prepare(`UPDATE tasks SET description = ?
-      WHERE uuid = ? AND version = ? AND cwd IS ? AND id = ?`)
-      .run(text, task.uuid, task.version, task.cwd, id);
-    if (!result.changes) {
-      const row = db.prepare('SELECT version FROM tasks WHERE cwd IS ? AND id = ?')
-        .get(task.cwd, id);
-      throw new VersionConflictError(
-        task,
-        (row?.version as string | undefined) ?? null,
-        {message: 'Task changed during editing'}
-      );
-    }
-    return getByNumber(db, task.cwd, id);
-  });
+  return editInList(db, {cwd: task.cwd, ref: task}, description);
 }
 
 /**
- * Remove a task, optionally checking its version.
+ * Remove a task, checking the snapshot or explicit version if supplied.
  *
  * @param db Open task database.
  * @param cwd Directory or null for global tasks.
- * @param id Base36 task ID.
+ * @param ref Base36 ID or reviewed task.
  * @param options Optional version guard.
  * @returns The task immediately before deletion.
  */
 export function remove(
   db: DB,
   cwd: string | null,
-  id: string,
+  ref: TaskRef,
   options: VersionOptions = {}
 ): Task {
-  const numericId = parseId(id);
   return write(db, () => {
-    const task = getByNumber(db, cwd, numericId, options);
-    db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?').run(cwd, numericId);
+    const {id, task} = resolveTarget(db, {cwd, ref, options});
+    db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?').run(cwd, id);
     return task;
   });
 }
 
 /**
- * Remove a batch atomically. Missing or repeated IDs abort the batch.
+ * Remove a batch atomically. Missing, repeated or stale tasks abort the batch.
  *
  * @param db Open task database.
  * @param cwd Directory or null for global tasks.
- * @param ids Base36 task IDs.
+ * @param refs Base36 IDs or reviewed tasks.
  * @returns Pre-deletion snapshots in input order.
  */
 export function removeMany(
   db: DB,
   cwd: string | null,
-  ids: readonly string[]
+  refs: readonly TaskRef[]
 ): Task[] {
-  const numericIds = ids.map(parseId);
   return write(db, () => {
     const statement = db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?');
-    return numericIds.map(id => {
-      const task = getByNumber(db, cwd, id);
+    return refs.map(ref => {
+      const {id, task} = resolveTarget(db, {cwd, ref});
       statement.run(cwd, id);
       return task;
     });
+  });
+}
+
+function moveInList(db: DB, source: Mutation, target: string | null): Task {
+  return write(db, () => {
+    const {task} = resolveTarget(db, source, 'Task changed before move');
+    if (source.cwd === target) {
+      return task;
+    }
+    const next = nextId(db, target);
+    db.prepare('UPDATE tasks SET cwd = ?, id = ? WHERE uuid = ?')
+      .run(target, next, task.uuid);
+    return getByNumber(db, target, next);
   });
 }
 
@@ -441,34 +497,14 @@ export function removeMany(
  * @param task Previously read task.
  * @param target Destination directory or null for the global list.
  * @returns Task at its destination.
- * @throws If the task changed before the move.
  */
 export function move(db: DB, task: Task, target: string | null): Task {
-  return write(db, () => {
-    const current = get(db, task.cwd, task.id);
-    if (current.uuid !== task.uuid || current.version !== task.version) {
-      throw new VersionConflictError(
-        task,
-        current.version,
-        {message: 'Task changed before move'}
-      );
-    }
-    if (current.cwd === target) {
-      return current;
-    }
-    const next = nextId(db, target);
-    db.prepare('UPDATE tasks SET cwd = ?, id = ? WHERE uuid = ?')
-      .run(target, next, current.uuid);
-    return getByNumber(db, target, next);
-  });
+  return moveInList(db, {cwd: task.cwd, ref: task}, target);
 }
 
 export interface WatchOptions extends ChangesOptions {
   /** Emit current tasks as additions before following changes. */
   initial?: boolean;
-
-  /** Database file. Defaults to the configured task database. */
-  file?: string;
 
   /** Milliseconds between checks. Defaults to 500. */
   poll?: number;
@@ -550,7 +586,7 @@ export function prune(db: DB, options: PruneOptions = {}): number {
 function readBatch(
   db: DB,
   cwd: string | null | undefined,
-  since?: number,
+  {since}: ChangesOptions,
   initial = false
 ): {head: number; events: TaskChange[]} {
   if (since !== undefined && (!Number.isSafeInteger(since) || since < 0)) {
@@ -618,20 +654,31 @@ export function changes(
   options: ChangesOptions = {}
 ): TaskChange[] {
   checkOptions(options);
-  return readBatch(db, cwd, options.since).events;
+  return readBatch(db, cwd, options).events;
 }
 
-async function *follow(
+/**
+ * Replay a snapshot or changes, then follow new revisions on this connection.
+ * Keep the connection open until iteration ends. The caller owns it.
+ *
+ * @param db Open task database.
+ * @param cwd Directory or null for global tasks. Use undefined for all lists.
+ * @param options Replay, polling and cancellation settings.
+ * @throws If initial and since are both supplied or the cursor is invalid.
+ * @yields Added or edited tasks, or the last known value of removed tasks.
+ */
+export async function *watch(
   db: DB,
   cwd: string | null | undefined,
-  options: ListWatchOptions
+  options: WatchOptions = {}
 ): AsyncGenerator<TaskChange> {
+  checkOptions(options);
   const {initial, since, poll = 500, signal, onReady} = options;
   if (initial && since !== undefined) {
     throw new Error('Cannot combine initial and since');
   }
   let batch = initial || since !== undefined ?
-    readBatch(db, cwd, since, initial) :
+    readBatch(db, cwd, options, initial) :
     {head: revision(db), events: []};
   let cursor = since ?? batch.head;
   onReady?.();
@@ -653,38 +700,21 @@ async function *follow(
       throw error;
     }
     // Materialize each batch before yielding so slow readers hold no lock.
-    batch = readBatch(db, cwd, cursor);
+    batch = readBatch(db, cwd, {since: cursor});
   }
 }
-
-/**
- * Replay a snapshot or changes if requested, then follow new revisions.
- *
- * @param cwd Directory or null for global tasks. Use undefined for all lists.
- * @param options Database, polling and cancellation settings.
- * @yields Added or edited tasks, or the last known value of removed tasks.
- */
-export async function *watch(
-  cwd: string | null | undefined,
-  options: WatchOptions = {}
-): AsyncGenerator<TaskChange> {
-  using db = await openTasks(options);
-  yield *follow(db, cwd, options);
-}
-
-export type ListWatchOptions = Omit<WatchOptions, 'file'>;
 
 /** Read-only operations shared by individual lists and the combined view. */
 export interface TaskQuery {
   count(): number;
-  list(): Task[];
+  list(options?: ListOptions): Task[];
 
   /** Search descriptions using a SQLite FTS5 expression. */
   find(query: string): Task[];
 
   /** Read retained history after an optional exclusive revision. */
   changes(options?: ChangesOptions): TaskChange[];
-  watch(options?: ListWatchOptions): AsyncGenerator<TaskChange>;
+  watch(options?: WatchOptions): AsyncGenerator<TaskChange>;
 }
 
 /** One directory or the global list, bound to a Tasks connection. */
@@ -693,12 +723,12 @@ export interface TaskList extends TaskQuery {
   get(id: string, options?: VersionOptions): Task;
   add(description: string): Task;
   addMany(descriptions: readonly string[]): Task[];
-  edit(task: Task, description: string): Task;
-  remove(id: string, options?: VersionOptions): Task;
-  removeMany(ids: readonly string[]): Task[];
+  edit(ref: TaskRef, description: string, options?: VersionOptions): Task;
+  remove(ref: TaskRef, options?: VersionOptions): Task;
+  removeMany(refs: readonly TaskRef[]): Task[];
 
   /** Move to another list owned by the same Tasks instance. */
-  move(task: Task, target: TaskList): Task;
+  move(ref: TaskRef, target: TaskList, options?: VersionOptions): Task;
 }
 
 /** Own a single connection shared by all scoped views and watchers. */
@@ -782,44 +812,36 @@ export class Tasks implements Disposable {
     const db = this.#db;
     return {
       count: () => count(db, cwd),
-      list: () => list(db, cwd),
-      find: query => list(db, cwd, {search: query}),
+      list: options => list(db, cwd, options),
+      find: query => find(db, cwd, query),
       changes: options => changes(db, cwd, options),
       watch: (options = {}): AsyncGenerator<TaskChange> => {
+        checkOptions(options);
         const closed = this.#closed.signal;
         const signal = options.signal ?
           AbortSignal.any([closed, options.signal]) :
           closed;
-        return follow(db, cwd, {...options, signal});
+        return watch(db, cwd, {...options, signal});
       },
     };
   }
 
   #list(cwd: string | null): TaskList {
     const db = this.#db;
-    function checkScope(task: Task): void {
-      if (task.cwd !== cwd) {
-        throw new Error('Task belongs to a different list');
-      }
-    }
     const view: TaskList = {
       ...this.#query(cwd),
       cwd,
       get: (id, options) => get(db, cwd, id, options),
       add: text => add(db, cwd, text),
       addMany: texts => addMany(db, cwd, texts),
-      edit: (task, text) => {
-        checkScope(task);
-        return edit(db, task, text);
-      },
-      remove: (id, options) => remove(db, cwd, id, options),
-      removeMany: ids => removeMany(db, cwd, ids),
-      move: (task, target) => {
-        checkScope(task);
+      edit: (ref, text, options) => editInList(db, {cwd, ref, options}, text),
+      remove: (ref, options) => remove(db, cwd, ref, options),
+      removeMany: refs => removeMany(db, cwd, refs),
+      move: (ref, target, options) => {
         if (!this.#lists.has(target)) {
           throw new Error('Destination belongs to a different Tasks instance');
         }
-        return move(db, task, target.cwd);
+        return moveInList(db, {cwd, ref, options}, target.cwd);
       },
     };
     this.#lists.add(view);

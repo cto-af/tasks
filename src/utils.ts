@@ -1,4 +1,4 @@
-import type {TaskList, Tasks} from './index.js';
+import type {TaskList, TaskQuery, Tasks} from './index.js';
 import {InvalidArgumentError} from 'commander';
 import type {Writable} from 'node:stream';
 import {homedir} from 'node:os';
@@ -37,6 +37,20 @@ export async function scope(
     return tasks.global;
   }
   return opts.directory ? tasks.directory(opts.directory) : tasks.current;
+}
+
+/**
+ * Select a read-only view for list, search, count, replay and watch.
+ *
+ * @param tasks Open task database.
+ * @param opts Scope flags.
+ * @returns The selected list or all lists.
+ */
+export async function queryScope(
+  tasks: Tasks,
+  opts: ScopeOptions & {all?: boolean}
+): Promise<TaskQuery> {
+  return opts.all ? tasks.all : scope(tasks, opts);
 }
 
 /**

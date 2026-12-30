@@ -62,7 +62,8 @@ for (const size of [10, 1000]) {
   // Stop after the initial snapshot, without waiting for a poll.
   async function snapshot(): Promise<number> {
     let seen = 0;
-    for await (const {task} of watch(dense, {file, initial: true})) {
+    using reader = await openTasks({file});
+    for await (const {task} of watch(reader, dense, {initial: true})) {
       if (task.cwd === dense && ++seen === size) {
         break;
       }
