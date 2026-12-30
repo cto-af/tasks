@@ -222,6 +222,16 @@ test('Tasks shares one connection across scoped and read-only views', async t =>
   assert.equal(tasks.prune({days: 0, dryRun: true}), 6);
 });
 
+test('Tasks caches each built-in view behind a getter', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  for (const name of ['current', 'global', 'all'] as const) {
+    assert.equal(Object.hasOwn(tasks, name), false);
+    const view = tasks[name];
+    assert.equal(tasks[name], view);
+    assert.equal(Reflect.set(tasks, name, undefined), false);
+  }
+});
+
 test('Tasks captures the opening directory and resolves relative paths from it', async t => {
   const {dir} = await fixture(t);
   const original = process.cwd();

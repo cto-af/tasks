@@ -91,20 +91,34 @@ export interface TaskSnapshot {
 
 /** Own a single connection shared by all scoped views and watchers. */
 export class Tasks implements Disposable {
-  public readonly current: TaskList;
-  public readonly global: TaskList;
-  public readonly all: TaskQuery;
-
   readonly #db: DB;
   readonly #cwd: string;
   readonly #closed = new AbortController();
+  #current?: TaskList;
+  #global?: TaskList;
+  #all?: TaskQuery;
 
   private constructor(db: DB, cwd: string) {
     this.#db = db;
     this.#cwd = cwd;
-    this.current = this.#list(cwd);
-    this.global = this.#list(null);
-    this.all = new Query(db, undefined, this.#closed.signal);
+  }
+
+  /** Tasks in the working directory captured at open time. */
+  public get current(): TaskList {
+    this.#current ??= this.#list(this.#cwd);
+    return this.#current;
+  }
+
+  /** The global task list. */
+  public get global(): TaskList {
+    this.#global ??= this.#list(null);
+    return this.#global;
+  }
+
+  /** Read-only view across all lists. */
+  public get all(): TaskQuery {
+    this.#all ??= new Query(this.#db, undefined, this.#closed.signal);
+    return this.#all;
   }
 
   /**
