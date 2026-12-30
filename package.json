@@ -4,6 +4,9 @@
   "description": "Directory-scoped and global task lists for the terminal",
   "main": "lib/index.js",
   "exports": "./lib/index.js",
+  "imports": {
+    "#storage": "./lib/storage.js"
+  },
   "files": [
     "SKILL.md",
     "agents/openai.yaml",

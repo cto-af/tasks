@@ -1,9 +1,10 @@
 import {PassThrough, Readable, Writable} from 'node:stream';
-import {insert, openTasks, write} from '@cto.af/tasks';
+import {insert, write} from '#storage';
 import {readFile, readdir, writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fixture} from './fixture.ts';
+import {openTasks} from '@cto.af/tasks';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';

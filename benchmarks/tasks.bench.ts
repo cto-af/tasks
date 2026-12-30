@@ -1,12 +1,13 @@
+import {add, changes, count, edit as editTask, get, list, move, openTasks, remove, revision, watch} from '@cto.af/tasks';
 import {after, bench} from 'node:bench';
 import {batch, measure} from '@cto.af/bench';
-import {changes, count, get, insert, list, move, openTasks, revision, watch, write} from '@cto.af/tasks';
 import {mkdtemp, rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {backup} from 'node:sqlite';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
+import {write} from '#storage';
 
 const dir = await mkdtemp(path.join(tmpdir(), 'tasks-bench-'));
 after(() => rm(dir, {recursive: true, force: true}));
@@ -47,20 +48,14 @@ for (const size of [10, 1000]) {
   }
 
   function edit(): string {
-    return write(db, () => {
-      const task = get(db, dense, 0);
-      const text = task.description === 'Task 0' ? 'Edited' : 'Task 0';
-      db.prepare('UPDATE tasks SET description = ? WHERE uuid = ? AND version = ?')
-        .run(text, task.uuid, task.version);
-      return get(db, dense, 0).version;
-    });
+    const task = get(db, dense, 0);
+    const text = task.description === 'Task 0' ? 'Edited' : 'Task 0';
+    return editTask(db, task, text).version;
   }
 
   function roundTrip(): number {
-    return write(db, () => {
-      const id = move(db, get(db, dense, 0), gap);
-      return move(db, get(db, gap, id), dense);
-    });
+    const moved = move(db, get(db, dense, 0), gap);
+    return move(db, moved, dense).id;
   }
 
   // Stop after the initial snapshot, without waiting for a poll.
@@ -74,13 +69,9 @@ for (const size of [10, 1000]) {
     return seen;
   }
 
-  const remove = db.prepare('DELETE FROM tasks WHERE cwd = ? AND id = ?');
   function cycle(cwd: string): number {
-    return write(db, () => {
-      const id = insert(db, cwd, 'New task');
-      remove.run(cwd, id);
-      return id;
-    });
+    const task = add(db, cwd, 'New task');
+    return remove(db, cwd, task.id).id;
   }
 
   assert.equal(head, 3 * size);

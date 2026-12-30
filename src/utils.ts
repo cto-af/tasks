@@ -1,4 +1,4 @@
-import {realpath, stat} from 'node:fs/promises';
+import type {TaskList, Tasks} from './index.js';
 import {InvalidArgumentError} from 'commander';
 import type {Writable} from 'node:stream';
 import {homedir} from 'node:os';
@@ -23,30 +23,20 @@ export function hasColors(stream: Output): boolean {
 }
 
 /**
- * Resolve a directory to its canonical path.
- *
- * @param dir Requested path.
- * @returns Absolute directory path.
- * @throws If the path is missing or is not a directory.
- */
-export async function directory(dir: string): Promise<string> {
-  if (!(await stat(dir)).isDirectory()) {
-    throw new Error(`Expected a directory: ${dir}`);
-  }
-  return realpath(dir);
-}
-
-/**
  * Resolve the selected task list.
  *
+ * @param tasks Open task database.
  * @param opts Scope flags.
- * @returns Directory path or null for the global list.
+ * @returns A mutable list for the selected scope.
  */
-export async function scope(opts: ScopeOptions): Promise<string | null> {
+export async function scope(
+  tasks: Tasks,
+  opts: ScopeOptions
+): Promise<TaskList> {
   if (opts.global) {
-    return null;
+    return tasks.global;
   }
-  return opts.directory ? directory(opts.directory) : process.cwd();
+  return opts.directory ? tasks.directory(opts.directory) : tasks.current;
 }
 
 /**
@@ -62,24 +52,6 @@ export function parseId(value: string): number {
     throw new Error(`Invalid task ID: ${value}`);
   }
   return id;
-}
-
-/**
- * Remove trailing line breaks from a task description.
- *
- * @param text Raw description.
- * @returns Description with embedded line breaks preserved.
- * @throws If the description is blank.
- */
-export function clean(text: string): string {
-  if (!text.trim()) {
-    throw new Error('Empty task description');
-  }
-  let end = text.length;
-  while (end && /[\r\n]/u.test(text.charAt(end - 1))) {
-    end--;
-  }
-  return text.slice(0, end);
 }
 
 /**
@@ -144,7 +116,7 @@ export function parseRevision(value: string): number {
  * Validate a complete batch before opening a write transaction.
  *
  * @param text JSON array of descriptions or single-field task objects.
- * @returns Clean descriptions in input order.
+ * @returns Validated descriptions in input order.
  * @throws If any entry is invalid.
  */
 export function parseBatch(text: string): string[] {
@@ -160,7 +132,7 @@ export function parseBatch(text: string): string[] {
     if (typeof description !== 'string' || !description.trim()) {
       throw new Error(`Expected a nonblank description at batch item ${index + 1}`);
     }
-    return clean(description);
+    return description;
   });
 }
 

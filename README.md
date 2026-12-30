@@ -132,6 +132,40 @@ and leaves the list unchanged. Read the task again before retrying.
 `del`, `rm`, `done` and `mv` accept the same flag. Without it, short IDs
 continue to refer to the current task in the selected list.
 
+## TypeScript API
+
+Open one `Tasks` instance and choose a list. Each mutation runs in its own
+transaction and returns the affected task. IDs in this API are numeric.
+
+```ts
+import {Tasks} from '@cto.af/tasks';
+
+using tasks = await Tasks.open({author: 'alice'});
+const project = tasks.current;
+const task = project.add('Review the parser');
+const updated = project.edit(task, 'Review the parser and lexer');
+const moved = project.move(updated, tasks.global);
+tasks.global.remove(moved.id, moved.version);
+```
+
+- `tasks.current` captures the working directory when you call `Tasks.open()`.
+  `await tasks.directory(path)` resolves an existing directory relative to
+  that starting directory. `tasks.global` selects the global list.
+- `tasks.all` is a read-only view across lists. Every view supports
+  `count()`, `list()`, `find(query)`, `changes(since)` and `watch(options)`.
+  Use `tasks.revision()` and `tasks.prune()` for database-wide operations.
+- A single `TaskList` also supports `get(id)`, `add(text)`, `edit(task, text)`,
+  `move(task, destination)` and `remove(id, expectedVersion)`. Edits and moves
+  check the original task's identity and version. Move between lists on the
+  same instance. The version argument for removal is optional.
+- `addMany(texts)` and `removeMany(ids)` are atomic and return tasks in input
+  order. Removals return the task state immediately before deletion.
+
+All views and watchers share one connection, including when you pass
+`{file: ':memory:'}`. Leaving the `using` block or calling `tasks.close()`
+stops watchers and closes the connection. The lower-level functions that
+accept a database from `openTasks()` remain available.
+
 ## Revisions
 
 A new database starts at revision zero. Each addition, edit or removal
@@ -298,8 +332,8 @@ Each database starts with two directories and one global list, with 10 or
   consuming the snapshot, excluding the polling delay.
 - Writes cover a version-guarded edit, a move to another directory and
   back, and adding then deleting a task. Dense IDs start at zero with no
-  gaps. The other directory has ID 1 free. Each operation commits in one
-  transaction. The suite clears new history outside each timed batch.
+  gaps. The other directory has ID 1 free. Each public mutation commits
+  separately. The suite clears new history outside each timed batch.
 
 Only watch startup uses a file. Other cases run in memory. All rates
 exclude CLI startup and output formatting.

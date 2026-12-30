@@ -1,8 +1,8 @@
-import * as crypto from 'node:crypto';
 import * as sqlite from 'node:sqlite';
+import {clean, insert, nextId, write} from './storage.js';
+import {mkdir, realpath, stat} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import envPaths from 'env-paths';
-import {mkdir} from 'node:fs/promises';
 import path from 'node:path';
 
 // Earlier Node 26 releases and their typings use the original name.
@@ -27,9 +27,6 @@ export interface Task {
 }
 
 const SCHEMA_VERSION = 4;
-// eslint-disable-next-line n/no-unsupported-features/node-builtins -- fallback for Node 26.0
-const newUUID = crypto.randomUUIDv7 ?? crypto.randomUUID;
-
 const {data: ctoafData} = envPaths('@cto.af');
 
 /**
@@ -134,26 +131,6 @@ function initialize(db: DB): void {
     END;
     PRAGMA user_version = ${SCHEMA_VERSION};
   `);
-}
-
-/**
- * Serialize a synchronous write transaction.
- *
- * @param db Open task database.
- * @param action Synchronous work to commit.
- * @returns The result of the callback.
- * @throws If the transaction fails.
- */
-export function write<T>(db: DB, action: () => T): T {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const result = action();
-    db.exec('COMMIT');
-    return result;
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
 }
 
 /**
@@ -262,60 +239,129 @@ export function get(
   return task as unknown as Task;
 }
 
-function nextId(db: DB, cwd: string | null): number {
-  let id = 0;
-  for (const row of db.prepare('SELECT id FROM tasks WHERE cwd IS ? ORDER BY id').iterate(cwd)) {
-    if (row.id !== id) {
-      break;
-    }
-    id++;
-  }
-  return id;
-}
-
 /**
- * Allocate the first free ID inside a write transaction.
+ * Create a task and return its stored state.
  *
  * @param db Open task database.
  * @param cwd Directory or null for global tasks.
  * @param description Task text.
- * @param created UTC creation timestamp.
- * @returns The allocated ID.
+ * @returns The newly created task.
  */
-export function insert(
-  db: DB,
-  cwd: string | null,
-  description: string,
-  created = Temporal.Now.instant().toString({fractionalSecondDigits: 3})
-): number {
-  const id = nextId(db, cwd);
-  db.prepare(`INSERT INTO tasks (id, cwd, created, description, uuid, author)
-    VALUES (?, ?, ?, ?, ?, task_actor())`)
-    .run(id, cwd, created, description, newUUID());
-  return id;
+export function add(db: DB, cwd: string | null, description: string): Task {
+  const text = clean(description);
+  return write(db, () => get(db, cwd, insert(db, cwd, text)));
 }
 
 /**
- * Move a task within a write transaction, preserving its UUID and timestamp.
+ * Create a batch atomically, in input order.
  *
  * @param db Open task database.
- * @param task Task read within this transaction.
- * @param target Destination directory.
- * @returns Destination ID.
+ * @param cwd Directory or null for global tasks.
+ * @param descriptions Task texts.
+ * @returns The created tasks in input order.
+ */
+export function addMany(
+  db: DB,
+  cwd: string | null,
+  descriptions: readonly string[]
+): Task[] {
+  const texts = descriptions.map(clean);
+  return write(db, () => texts.map(text => {
+    const id = insert(db, cwd, text);
+    return get(db, cwd, id);
+  }));
+}
+
+/**
+ * Update the reviewed task after the editor has finished.
+ *
+ * @param db Open task database.
+ * @param task Previously read task.
+ * @param description Replacement text.
+ * @returns The updated task with its current version.
+ * @throws If the task changed during editing.
+ */
+export function edit(db: DB, task: Task, description: string): Task {
+  const text = clean(description);
+  return write(db, () => {
+    const result = db.prepare(`UPDATE tasks SET description = ?
+      WHERE uuid = ? AND version = ? AND cwd IS ? AND id = ?`)
+      .run(text, task.uuid, task.version, task.cwd, task.id);
+    if (!result.changes) {
+      throw new Error('Task changed during editing');
+    }
+    return get(db, task.cwd, task.id);
+  });
+}
+
+/**
+ * Remove a task, optionally checking its version.
+ *
+ * @param db Open task database.
+ * @param cwd Directory or null for global tasks.
+ * @param id Numeric task ID.
+ * @param expected Version required by the caller.
+ * @returns The task immediately before deletion.
+ */
+export function remove(
+  db: DB,
+  cwd: string | null,
+  id: number,
+  expected?: string
+): Task {
+  return write(db, () => {
+    const task = get(db, cwd, id, expected);
+    db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?').run(cwd, id);
+    return task;
+  });
+}
+
+/**
+ * Remove a batch atomically. Missing or repeated IDs abort the batch.
+ *
+ * @param db Open task database.
+ * @param cwd Directory or null for global tasks.
+ * @param ids Numeric task IDs.
+ * @returns Pre-deletion snapshots in input order.
+ */
+export function removeMany(
+  db: DB,
+  cwd: string | null,
+  ids: readonly number[]
+): Task[] {
+  return write(db, () => {
+    const statement = db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?');
+    return ids.map(id => {
+      const task = get(db, cwd, id);
+      statement.run(cwd, id);
+      return task;
+    });
+  });
+}
+
+/**
+ * Move a reviewed task atomically, preserving its UUID and timestamp.
+ *
+ * @param db Open task database.
+ * @param task Previously read task.
+ * @param target Destination directory or null for the global list.
+ * @returns Task at its destination.
  * @throws If the task changed before the move.
  */
-export function move(db: DB, task: Task, target: string): number {
-  if (task.cwd === target) {
-    return task.id;
-  }
-  const next = nextId(db, target);
-  const result = db.prepare(`UPDATE tasks SET cwd = ?, id = ?
-    WHERE uuid = ? AND version = ?`)
-    .run(target, next, task.uuid, task.version);
-  if (!result.changes) {
-    throw new Error('Task changed before move');
-  }
-  return next;
+export function move(db: DB, task: Task, target: string | null): Task {
+  return write(db, () => {
+    const current = get(db, task.cwd, task.id);
+    if (current.uuid !== task.uuid || current.version !== task.version) {
+      throw new Error('Task changed before move');
+    }
+    if (current.cwd === target) {
+      return current;
+    }
+    const next = nextId(db, target);
+    db.prepare('UPDATE tasks SET cwd = ?, id = ? WHERE uuid = ?')
+      .run(target, next, current.uuid);
+    return get(db, target, next);
+  });
 }
 
 export interface WatchOptions {
@@ -489,20 +535,12 @@ export function changes(
   return readBatch(db, cwd, since).events;
 }
 
-/**
- * Replay a snapshot or changes if requested, then follow new revisions.
- *
- * @param cwd Directory or null for global tasks. Use undefined for all lists.
- * @param options Database, polling and cancellation settings.
- * @yields Added or edited tasks, or the last known value of removed tasks.
- */
-export async function *watch(
+async function *follow(
+  db: DB,
   cwd: string | null | undefined,
-  options: WatchOptions = {}
+  options: ListWatchOptions
 ): AsyncGenerator<TaskChange> {
-  const {file, poll = 500, signal, onReady} = options;
-  using db = await openTasks(file);
-  const {initial, since} = options;
+  const {initial, since, poll = 500, signal, onReady} = options;
   if (initial && since !== undefined) {
     throw new Error('Cannot combine initial and since');
   }
@@ -530,5 +568,183 @@ export async function *watch(
     }
     // Materialize each batch before yielding so slow readers hold no lock.
     batch = readBatch(db, cwd, cursor);
+  }
+}
+
+/**
+ * Replay a snapshot or changes if requested, then follow new revisions.
+ *
+ * @param cwd Directory or null for global tasks. Use undefined for all lists.
+ * @param options Database, polling and cancellation settings.
+ * @yields Added or edited tasks, or the last known value of removed tasks.
+ */
+export async function *watch(
+  cwd: string | null | undefined,
+  options: WatchOptions = {}
+): AsyncGenerator<TaskChange> {
+  using db = await openTasks(options.file);
+  yield *follow(db, cwd, options);
+}
+
+export interface TasksOptions {
+  /** SQLite filename. Defaults to databasePath(). */
+  file?: string;
+
+  /** Writer for this connection. Defaults to T_AUTHOR or USER. */
+  author?: string;
+}
+
+export type ListWatchOptions = Omit<WatchOptions, 'file'>;
+
+/** Read-only operations shared by individual lists and the combined view. */
+export interface TaskQuery {
+  count(): number;
+  list(): Task[];
+
+  /** Search descriptions using a SQLite FTS5 expression. */
+  find(query: string): Task[];
+
+  /** Read retained history after an optional exclusive revision. */
+  changes(since?: number): TaskChange[];
+  watch(options?: ListWatchOptions): AsyncGenerator<TaskChange>;
+}
+
+/** One directory or the global list, bound to a Tasks connection. */
+export interface TaskList extends TaskQuery {
+  readonly cwd: string | null;
+  get(id: number, expected?: string): Task;
+  add(description: string): Task;
+  addMany(descriptions: readonly string[]): Task[];
+  edit(task: Task, description: string): Task;
+  remove(id: number, expected?: string): Task;
+  removeMany(ids: readonly number[]): Task[];
+
+  /** Move to another list owned by the same Tasks instance. */
+  move(task: Task, target: TaskList): Task;
+}
+
+/** Own a single connection shared by all scoped views and watchers. */
+export class Tasks implements Disposable {
+  public readonly current: TaskList;
+  public readonly global: TaskList;
+  public readonly all: TaskQuery;
+
+  readonly #db: DB;
+  readonly #cwd: string;
+  readonly #closed = new AbortController();
+  readonly #lists = new WeakSet<TaskList>();
+
+  private constructor(db: DB, cwd: string) {
+    this.#db = db;
+    this.#cwd = cwd;
+    this.current = this.#list(cwd);
+    this.global = this.#list(null);
+    this.all = Object.freeze(this.#query(undefined));
+  }
+
+  /**
+   * Capture the working directory and open a task database.
+   *
+   * @param options Database path and writer identity.
+   * @returns A disposable owner of all list views.
+   */
+  public static async open(options: TasksOptions = {}): Promise<Tasks> {
+    const cwd = process.cwd();
+    return new Tasks(await openTasks(options.file, options.author), cwd);
+  }
+
+  /**
+   * Select an existing directory relative to the captured working directory.
+   *
+   * @param dir Absolute or relative directory path.
+   * @returns A view of the canonical directory.
+   * @throws If the path is missing or is not a directory.
+   */
+  public async directory(dir: string): Promise<TaskList> {
+    const target = path.resolve(this.#cwd, dir);
+    if (!(await stat(target)).isDirectory()) {
+      throw new Error(`Expected a directory: ${dir}`);
+    }
+    return this.#list(await realpath(target));
+  }
+
+  /**
+   * Read the database-wide cursor.
+   *
+   * @returns The latest revision, including changes outside the current list.
+   */
+  public revision(): number {
+    return revision(this.#db);
+  }
+
+  /**
+   * Prune history across all lists, or preview the number of changes.
+   *
+   * @param days Retention in 24-hour periods.
+   * @param dryRun Only count eligible changes.
+   * @returns Number of eligible changes.
+   */
+  public prune(days = 30, dryRun = false): number {
+    return prune(this.#db, days, dryRun);
+  }
+
+  /** Stop watchers and close the shared connection. Safe to call repeatedly. */
+  public close(): void {
+    if (this.#db.isOpen) {
+      this.#closed.abort();
+      this.#db.close();
+    }
+  }
+
+  public [Symbol.dispose](): void {
+    this.close();
+  }
+
+  #query(cwd: string | null | undefined): TaskQuery {
+    const db = this.#db;
+    return {
+      count: () => count(db, cwd),
+      list: () => list(db, cwd),
+      find: query => list(db, cwd, query),
+      changes: since => changes(db, cwd, since),
+      watch: (options = {}): AsyncGenerator<TaskChange> => {
+        const closed = this.#closed.signal;
+        const signal = options.signal ?
+          AbortSignal.any([closed, options.signal]) :
+          closed;
+        return follow(db, cwd, {...options, signal});
+      },
+    };
+  }
+
+  #list(cwd: string | null): TaskList {
+    const db = this.#db;
+    function checkScope(task: Task): void {
+      if (task.cwd !== cwd) {
+        throw new Error('Task belongs to a different list');
+      }
+    }
+    const view: TaskList = {
+      ...this.#query(cwd),
+      cwd,
+      get: (id, expected) => get(db, cwd, id, expected),
+      add: text => add(db, cwd, text),
+      addMany: texts => addMany(db, cwd, texts),
+      edit: (task, text) => {
+        checkScope(task);
+        return edit(db, task, text);
+      },
+      remove: (id, expected) => remove(db, cwd, id, expected),
+      removeMany: ids => removeMany(db, cwd, ids),
+      move: (task, target) => {
+        checkScope(task);
+        if (!this.#lists.has(target)) {
+          throw new Error('Destination belongs to a different Tasks instance');
+        }
+        return move(db, task, target.cwd);
+      },
+    };
+    this.#lists.add(view);
+    return Object.freeze(view);
   }
 }

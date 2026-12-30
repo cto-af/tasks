@@ -61,7 +61,7 @@ function editorCommand(): {editor: string; args: string[]} {
  * @returns The saved text.
  * @throws If the editor command is invalid or the editor fails.
  */
-export async function edit(
+export async function openEditor(
   text: string,
   streams: EditorStreams
 ): Promise<string> {

@@ -3,8 +3,6 @@ import {Command, Option} from 'commander';
 import {
   type Output,
   type ScopeOptions,
-  clean,
-  directory,
   hasColors,
   label,
   listWrapper,
@@ -15,10 +13,10 @@ import {
   parseRevision,
   scope,
 } from './utils.js';
-import {type Task, type TaskChange, changes, count, databasePath, get, insert, list, move, openTasks, prune, revision, watch, write} from './index.js';
+import {type Task, type TaskChange, Tasks, databasePath} from './index.js';
 import type {Readable} from 'node:stream';
-import {edit} from './editor.js';
 import {once} from 'node:events';
+import {openEditor} from './editor.js';
 import path from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {text as readText} from 'node:stream/consumers';
@@ -148,13 +146,14 @@ export function createProgram(options: ProgramOptions = {}): Command {
   }
 
   async function query(opts: View, search?: string): Promise<void> {
-    using db = await openTasks();
-    const cwd = opts.all ? undefined : await scope(opts);
+    using tasks = await Tasks.open();
+    const view = opts.all ? tasks.all : await scope(tasks, opts);
     const wrap = search === undefined && !opts.json && !opts.ids &&
       stdout.isTTY && stdout.columns ?
       await listWrapper(stdout.columns) :
       undefined;
-    display(list(db, cwd, search), opts, false, wrap);
+    const rows = search === undefined ? view.list() : view.find(search);
+    display(rows, opts, false, wrap);
   }
 
   function changeRecord(change: TaskChange, opts: View): string {
@@ -196,9 +195,9 @@ export function createProgram(options: ProgramOptions = {}): Command {
   changeCommand('changes')
     .description('Print retained changes after an optional revision')
     .action(async (opts: View & {since?: number}) => {
-      const cwd = opts.all ? undefined : await scope(opts);
-      using db = await openTasks();
-      for (const change of changes(db, cwd, opts.since)) {
+      using tasks = await Tasks.open();
+      const view = opts.all ? tasks.all : await scope(tasks, opts);
+      for (const change of view.changes(opts.since)) {
         if (!stdout.write(changeRecord(change, opts))) {
           await once(stdout, 'drain');
         }
@@ -216,10 +215,11 @@ export function createProgram(options: ProgramOptions = {}): Command {
       initial?: boolean;
       since?: number;
     }) => {
-      const cwd = opts.all ? undefined : await scope(opts);
       if (stdout.destroyed) {
         return;
       }
+      using tasks = await Tasks.open();
+      const view = opts.all ? tasks.all : await scope(tasks, opts);
       const closed = new AbortController();
       const signals = [closed.signal];
       if (options.signal) {
@@ -232,7 +232,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       const stop = (): void => closed.abort();
       stdout.once('close', stop);
       try {
-        const stream = watch(cwd, {
+        const stream = view.watch({
           ...opts,
           signal,
           onReady: () => options.onWatchReady?.(),
@@ -256,16 +256,16 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .option('--days <days>', 'days to retain (0 clears all history)', '30')
     .option('--dry-run', 'count eligible changes without removing them')
     .action(async (opts: {days: string; dryRun?: boolean}) => {
-      using db = await openTasks();
+      using tasks = await Tasks.open();
       const days = /^\d+$/u.test(opts.days) ? Number(opts.days) : NaN;
-      printLine(String(prune(db, days, opts.dryRun)));
+      printLine(String(tasks.prune(days, opts.dryRun)));
     });
 
   program.command('revision')
     .description('Print the latest database-wide change number')
     .action(async () => {
-      using db = await openTasks();
-      printLine(String(revision(db)));
+      using tasks = await Tasks.open();
+      printLine(String(tasks.revision()));
     });
 
   program.command('which')
@@ -307,16 +307,17 @@ export function createProgram(options: ProgramOptions = {}): Command {
   taskCommand('count').description('Count tasks')
     .addOption(allOption)
     .action(async (opts: View) => {
-      using db = await openTasks();
-      const cwd = opts.all ? undefined : await scope(opts);
-      printLine(String(count(db, cwd)));
+      using tasks = await Tasks.open();
+      const view = opts.all ? tasks.all : await scope(tasks, opts);
+      printLine(String(view.count()));
     });
 
   taskCommand('show <id>').description('Show a full task')
     .addOption(jsonOption)
     .action(async (value: string, opts: View) => {
-      using db = await openTasks();
-      const task = get(db, await scope(opts), parseId(value));
+      using tasks = await Tasks.open();
+      const view = await scope(tasks, opts);
+      const task = view.get(parseId(value));
       display([task], {...opts, all: true, long: true}, true);
     });
 
@@ -333,15 +334,14 @@ export function createProgram(options: ProgramOptions = {}): Command {
     }
   }
 
-  async function add(opts: View, text: string): Promise<void> {
-    const descriptions = opts.batch ? parseBatch(text) : [clean(text)];
-    const cwd = await scope(opts);
-    using db = await openTasks(undefined, opts.author);
-    const tasks = write(db, () => descriptions.map(description => {
-      const id = insert(db, cwd, description);
-      return get(db, cwd, id);
-    }));
-    confirm(opts, tasks, true);
+  async function createTasks(opts: View, text: string): Promise<void> {
+    const descriptions = opts.batch ? parseBatch(text) : undefined;
+    using tasks = await Tasks.open(opts);
+    const view = await scope(tasks, opts);
+    const created = descriptions ?
+      view.addMany(descriptions) :
+      [view.add(text)];
+    confirm(opts, created, true);
   }
 
   taskCommand('add [description]').description('Add a task from an argument or stdin')
@@ -350,7 +350,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(quietOption)
     .addOption(jsonOption)
     .action(async (text: string | undefined, opts: View) => {
-      await add(opts, text ?? await readText(stdin));
+      await createTasks(opts, text ?? await readText(stdin));
     });
 
   taskCommand('del <ids...>')
@@ -361,19 +361,16 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(jsonOption)
     .addOption(versionOption)
     .action(async (values: string[], opts: View) => {
-      using db = await openTasks(undefined, opts.author);
-      const cwd = await scope(opts);
+      using tasks = await Tasks.open(opts);
+      const view = await scope(tasks, opts);
       if (opts.ifVersion !== undefined && values.length !== 1) {
         throw new Error('--if-version requires exactly one task ID');
       }
-      const removed = write(db, () => {
-        const remove = db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?');
-        return values.map(parseId).map(id => {
-          const task = get(db, cwd, id, opts.ifVersion);
-          remove.run(cwd, id);
-          return task;
-        });
-      });
+      const ids = values.map(parseId);
+      const [first] = ids;
+      const removed = ids.length === 1 && first !== undefined ?
+        [view.remove(first, opts.ifVersion)] :
+        view.removeMany(ids);
       confirm(opts, removed);
     });
 
@@ -393,23 +390,15 @@ export function createProgram(options: ProgramOptions = {}): Command {
         if (opts.ifVersion !== undefined) {
           throw new Error('--if-version requires a task ID');
         }
-        await add(opts, await edit('', streams));
+        await createTasks(opts, await openEditor('', streams));
         return;
       }
-      using db = await openTasks(undefined, opts.author);
-      const cwd = await scope(opts);
+      using tasks = await Tasks.open(opts);
+      const view = await scope(tasks, opts);
       const id = parseId(value);
-      const task = get(db, cwd, id, opts.ifVersion);
-      const description = clean(text ?? await edit(task.description, streams));
-      const updated = write(db, () => {
-        const result = db.prepare(`UPDATE tasks SET description = ?
-          WHERE uuid = ? AND version = ?`)
-          .run(description, task.uuid, task.version);
-        if (!result.changes) {
-          throw new Error('Task changed during editing');
-        }
-        return get(db, cwd, id);
-      });
+      const task = view.get(id, opts.ifVersion);
+      const description = text ?? await openEditor(task.description, streams);
+      const updated = view.edit(task, description);
       confirm(opts, [updated]);
     });
 
@@ -419,14 +408,11 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(jsonOption)
     .addOption(versionOption)
     .action(async (value: string, dir: string, opts: View) => {
-      using db = await openTasks(undefined, opts.author);
-      const cwd = await scope(opts);
-      const target = await directory(dir);
+      using tasks = await Tasks.open(opts);
+      const view = await scope(tasks, opts);
+      const target = await tasks.directory(dir);
       const id = parseId(value);
-      const next = write(db, () => {
-        const task = get(db, cwd, id, opts.ifVersion);
-        return get(db, target, move(db, task, target));
-      });
+      const next = view.move(view.get(id, opts.ifVersion), target);
       confirm(opts, [next], true);
     });
 

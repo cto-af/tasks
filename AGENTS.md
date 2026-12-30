@@ -69,6 +69,10 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
 - `task_search` is an external-content FTS5 index keyed by SQLite rowid.
   Keep the insert, update and delete triggers in sync with schema changes.
   `find` accepts FTS5 expressions and preserves chronological order.
+- Use `using tasks = await Tasks.open()` in CLI handlers. Scoped lists and
+  watchers share the connection. `tasks.all` exposes read operations only.
+  Keep SQL and transaction management out of the CLI. Raw write and insert
+  helpers are internal to `#storage`.
 - Keep allocation and insertion together inside `write()` (BEGIN IMMEDIATE).
   Moves and multi-ID deletes are atomic. Avoid holding a write lock while
   waiting for stdin or an editor. Preserve the edit conflict check.

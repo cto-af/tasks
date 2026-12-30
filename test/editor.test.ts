@@ -7,16 +7,16 @@ import {pathToFileURL} from 'node:url';
 import {test} from 'node:test';
 
 const url = pathToFileURL(path.resolve('lib/editor.js'));
-const {edit}: typeof import('../lib/editor.js') = await import(url.href);
+const {openEditor}: typeof import('../lib/editor.js') = await import(url.href);
 
 test('invalid editor commands leave no temporary files', async t => {
   const {dir, setEnv} = await fixture(t);
   setEnv('TMPDIR', dir);
   setEnv('TEMP', dir);
   setEnv('EDITOR', '"unfinished');
-  await assert.rejects(edit('', process), /Unclosed quote/u);
+  await assert.rejects(openEditor('', process), /Unclosed quote/u);
   setEnv('EDITOR', '  ');
-  await assert.rejects(edit('', process), /Empty editor/u);
+  await assert.rejects(openEditor('', process), /Empty editor/u);
   assert.deepEqual(await readdir(dir), []);
 });
 
@@ -44,7 +44,7 @@ test('editor passes literal arguments and cleans up on success and failure', asy
     const stdin = Readable.from(['replacement']);
     const stdout = new PassThrough();
     const stderr = new PassThrough();
-    const result = edit('original', {stdin, stdout, stderr});
+    const result = openEditor('original', {stdin, stdout, stderr});
     if (code === '0') {
       assert.equal(await result, 'replacement');
     } else {
@@ -61,5 +61,5 @@ test('editor falls back to vi when neither editor variable is set', async t => {
   setEnv('EDITOR');
   setEnv('VISUAL');
   setEnv('PATH', dir);
-  await assert.rejects(edit('original', process), {code: 'ENOENT', path: 'vi'});
+  await assert.rejects(openEditor('original', process), {code: 'ENOENT', path: 'vi'});
 });

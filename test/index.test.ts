@@ -1,4 +1,5 @@
-import {ExpiredRevisionError, changes, count, databasePath, get, insert, list, move, openTasks, prune, revision, watch, write} from '@cto.af/tasks';
+import {ExpiredRevisionError, Tasks, add, addMany, changes, count, databasePath, edit, get, list, move, openTasks, prune, remove, removeMany, revision, watch} from '@cto.af/tasks';
+import {insert, write} from '#storage';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
 import {fixture} from './fixture.ts';
@@ -154,7 +155,7 @@ test('UUIDs are immutable and stale snapshots cannot move tasks', async () => {
   assert.equal(current.uuid, original.uuid);
   assert.notEqual(current.version, original.version);
   assert.throws(
-    () => write(db, () => move(db, original, process.cwd())),
+    () => move(db, original, process.cwd()),
     /changed before move/u
   );
   assert.deepEqual(get(db, null, 0), current);
@@ -174,7 +175,7 @@ test('revisions persist snapshots, scopes and moves across connections', async t
   });
   const edited = get(reader, null, 0);
   assert.equal(revision(reader), 2);
-  write(writer, () => move(writer, edited, dir));
+  move(writer, edited, dir);
   const moved = get(reader, dir, 0);
   write(writer, () => writer.exec('DELETE FROM tasks'));
   assert.equal(revision(reader), 5);
@@ -280,10 +281,9 @@ test('insert falls back to a v4 UUID on Node without randomUUIDv7', () => {
     import {syncBuiltinESMExports} from 'node:module';
     crypto.randomUUIDv7 = undefined;
     syncBuiltinESMExports();
-    const {get, insert, openTasks, write} = await import('@cto.af/tasks');
+    const {add, openTasks} = await import('@cto.af/tasks');
     using db = await openTasks(':memory:');
-    const id = write(db, () => insert(db, null, 'fallback'));
-    process.stdout.write(get(db, null, id).uuid);
+    process.stdout.write(add(db, null, 'fallback').uuid);
   `], {encoding: 'utf8'});
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
@@ -310,7 +310,7 @@ test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000
   });
   const stream = watch(null, {file, initial: true, signal: t.signal, poll: 5});
   assert.deepEqual((await stream.next()).value, {...last, action: 'ad'});
-  write(db, () => move(db, get(db, null, 0), '/other'));
+  move(db, get(db, null, 0), '/other');
   assert.equal((await stream.next()).value.revision, 5);
   await stream.return(undefined);
   assert.equal(revision(db), 6);
@@ -338,4 +338,99 @@ test('watch reports history lost between polls', {timeout: 3000}, async t => {
     },
   });
   await assert.rejects(stream.next(), ExpiredRevisionError);
+});
+
+test('public mutations commit independently and protect reviewed snapshots', async () => {
+  using db = await openTasks(':memory:');
+  const task = add(db, null, 'first\r\n');
+  assert.equal(task.description, 'first');
+  assert.deepEqual(task, get(db, null, 0));
+  const updated = edit(db, task, 'changed\n');
+  assert.equal(updated.description, 'changed');
+  assert.notEqual(updated.version, task.version);
+  assert.throws(() => edit(db, task, 'stale'), /changed during editing/u);
+  assert.throws(() => remove(db, null, task.id, task.version), /Version conflict/u);
+  const moved = move(db, updated, process.cwd());
+  assert.deepEqual(move(db, moved, process.cwd()), moved);
+  assert.deepEqual(remove(db, moved.cwd, moved.id, moved.version), moved);
+  const replacement = add(db, moved.cwd, 'replacement');
+  assert.equal(replacement.id, moved.id);
+  assert.throws(() => move(db, moved, process.cwd()), /changed before move/u);
+  assert.throws(() => edit(db, moved, 'stale'), /changed during editing/u);
+  assert.deepEqual(get(db, moved.cwd, moved.id), replacement);
+  assert.equal(db.isTransaction, false);
+});
+
+test('public batch operations preserve order and roll back as a unit', async () => {
+  using db = await openTasks(':memory:');
+  assert.throws(() => addMany(db, null, ['first', ' ']), /Empty task/u);
+  assert.equal(revision(db), 0);
+  const tasks = addMany(db, null, ['first', 'second']);
+  assert.throws(() => removeMany(db, null, [0, 0]), /No task 0/u);
+  assert.equal(revision(db), 2);
+  assert.deepEqual(list(db, null), tasks);
+  assert.deepEqual(removeMany(db, null, [1, 0]), tasks.reverse());
+  assert.equal(count(db, null), 0);
+  assert.equal(db.isTransaction, false);
+});
+
+test('Tasks shares one connection across scoped and read-only views', async t => {
+  const {dir} = await fixture(t);
+  using tasks = await Tasks.open({file: ':memory:', author: 'alice'});
+  const other = await tasks.directory(dir);
+  const local = tasks.current.add('local');
+  const global = tasks.global.add('global');
+  assert.equal(local.cwd, process.cwd());
+  assert.equal(global.cwd, null);
+  assert.equal(global.id, local.id);
+  assert.equal(other.count(), 0);
+  assert.equal(tasks.all.count(), 2);
+  assert.equal('remove' in tasks.all, false);
+  assert.equal('get' in tasks.all, false);
+  // @ts-expect-error The combined view must not expose mutations.
+  assert.equal(tasks.all.add, undefined);
+  assert.deepEqual(tasks.all.find('global'), [global]);
+  assert.throws(() => other.edit(local, 'wrong scope'), /different list/u);
+  using separate = await Tasks.open({file: ':memory:'});
+  assert.throws(() => tasks.current.move(local, separate.global), /different Tasks/u);
+  const moved = tasks.current.move(local, other);
+  assert.equal(moved.author, 'alice');
+  assert.equal(tasks.current.count(), 0);
+  const returned = other.move(moved, tasks.global);
+  assert.equal(returned.id, 1);
+  assert.equal(returned.uuid, local.uuid);
+  assert.deepEqual(tasks.global.list(), [returned, global]);
+  assert.equal(tasks.revision(), 6);
+  assert.equal(tasks.all.changes().length, 6);
+  assert.equal(tasks.prune(0, true), 6);
+});
+
+test('Tasks captures the opening directory and resolves relative paths from it', async t => {
+  const {dir} = await fixture(t);
+  const original = process.cwd();
+  const opening = Tasks.open({file: ':memory:'});
+  try {
+    process.chdir(dir);
+    using tasks = await opening;
+    assert.equal(tasks.current.cwd, original);
+    assert.equal((await tasks.directory('.')).cwd, original);
+  } finally {
+    process.chdir(original);
+  }
+});
+
+test('disposing Tasks stops in-memory watchers and invalidates views', {timeout: 2000}, async () => {
+  const tasks = await Tasks.open({file: ':memory:'});
+  const view = tasks.current;
+  const task = view.add('one');
+  const stream = view.watch({initial: true, poll: 5});
+  assert.equal((await stream.next()).value.task.uuid, task.uuid);
+  const pending = stream.next();
+  view.edit(task, 'two');
+  assert.equal((await pending).value.task.description, 'two');
+  const idle = stream.next();
+  tasks.close();
+  tasks.close();
+  assert.equal((await idle).done, true);
+  assert.throws(() => view.list());
 });
