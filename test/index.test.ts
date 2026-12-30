@@ -35,12 +35,12 @@ test('insert allocates independent IDs and stores UTC milliseconds', async () =>
     db.prepare('DELETE FROM tasks WHERE cwd = ? AND id = 0').run(cwd);
     assert.equal(insert(db, cwd, 'replacement'), 0);
   });
-  const stored = get(db, cwd, 0);
+  const stored = get(db, cwd, '0');
   assert.equal(stored.description, 'replacement');
   const instant = Temporal.Instant.from(stored.created);
   assert.equal(stored.created, instant.toString({fractionalSecondDigits: 3}));
-  assert.equal(get(db, null, 0).description, 'global');
-  assert.throws(() => get(db, null, 10), /No task a/u);
+  assert.equal(get(db, null, '0').description, 'global');
+  assert.throws(() => get(db, null, 'a'), /No task a/u);
 });
 
 test('list filters by scope and breaks timestamp ties by insertion order', async () => {
@@ -52,7 +52,7 @@ test('list filters by scope and breaks timestamp ties by insertion order', async
     insert(db, cwd, 'first', early);
     insert(db, null, 'second', early);
   });
-  assert.deepEqual(list(db, cwd).map(task => task.id), [1, 0]);
+  assert.deepEqual(list(db, cwd).map(task => task.id), ['1', '0']);
   assert.deepEqual(list(db, null).map(task => task.description), ['second']);
   assert.deepEqual(list(db, undefined).map(task => task.description), [
     'first',
@@ -86,7 +86,7 @@ test('search index rolls back with tasks and handles reused IDs', async () => {
     insert(db, null, 'replacement');
   });
   assert.equal(list(db, null, {search: 'original'}).length, 0);
-  assert.equal(list(db, null, {search: 'replacement'})[0]?.id, 0);
+  assert.equal(list(db, null, {search: 'replacement'})[0]?.id, '0');
 });
 
 test('schema starts at four and newer versions are preserved', async t => {
@@ -146,25 +146,25 @@ test('watch reports committed changes from another connection', {timeout: 3000},
       controller.abort();
     }
   }
-  assert.deepEqual(events, [['rm', 0, 'original'], ['ad', 0, 'replacement']]);
+  assert.deepEqual(events, [['rm', '0', 'original'], ['ad', '0', 'replacement']]);
 });
 
 test('UUIDs are immutable and stale snapshots cannot move tasks', async () => {
   using db = await openTasks({file: ':memory:'});
   write(db, () => insert(db, null, 'initial'));
-  const original = get(db, null, 0);
+  const original = get(db, null, '0');
   assert.match(original.uuid, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u);
   assert.throws(() => db.exec("UPDATE tasks SET uuid = 'changed'"), /immutable/u);
   db.exec("UPDATE tasks SET description = 'edited'");
   db.exec("UPDATE tasks SET description = 'initial'");
-  const current = get(db, null, 0);
+  const current = get(db, null, '0');
   assert.equal(current.uuid, original.uuid);
   assert.notEqual(current.version, original.version);
   assert.throws(
     () => move(db, original, process.cwd()),
     /changed before move/u
   );
-  assert.deepEqual(get(db, null, 0), current);
+  assert.deepEqual(get(db, null, '0'), current);
 });
 
 test('revisions persist snapshots, scopes and moves across connections', async t => {
@@ -179,10 +179,10 @@ test('revisions persist snapshots, scopes and moves across connections', async t
     writer.exec("UPDATE tasks SET description = 'second'");
     assert.equal(revision(reader), 0);
   });
-  const edited = get(reader, null, 0);
+  const edited = get(reader, null, '0');
   assert.equal(revision(reader), 2);
   move(writer, edited, dir);
-  const moved = get(reader, dir, 0);
+  const moved = get(reader, dir, '0');
   write(writer, () => writer.exec('DELETE FROM tasks'));
   assert.equal(revision(reader), 5);
   using reopened = await openTasks({file});
@@ -219,7 +219,7 @@ test('rolled-back writes leave no revisions or task snapshots', async () => {
   }), /abort/u);
   assert.equal(revision(db), 1);
   assert.equal(changes(db, undefined, {since: 0}).length, 1);
-  assert.equal(get(db, null, 0).description, 'original');
+  assert.equal(get(db, null, '0').description, 'original');
 });
 
 test('watch follows writes during snapshot and replay without gaps', {timeout: 3000}, async t => {
@@ -258,7 +258,7 @@ test('writer identity is connection-local and authors are immutable', async t =>
   write(first, () => insert(first, null, 'initial'));
   assert.throws(() => second.exec("UPDATE tasks SET author = 'bob'"), /immutable/u);
   second.exec("UPDATE tasks SET description = 'edited'");
-  assert.equal(get(second, null, 0).author, 'alice');
+  assert.equal(get(second, null, '0').author, 'alice');
   assert.deepEqual(changes(first, null, {since: 0}).map(e => e.actor), ['alice', 'bob']);
 });
 
@@ -316,7 +316,7 @@ test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000
   });
   const stream = watch(null, {file, initial: true, signal: t.signal, poll: 5});
   assert.deepEqual((await stream.next()).value, {...last, action: 'ad'});
-  move(db, get(db, null, 0), '/other');
+  move(db, get(db, null, '0'), '/other');
   assert.equal((await stream.next()).value.revision, 5);
   await stream.return(undefined);
   assert.equal(revision(db), 6);
@@ -350,7 +350,7 @@ test('public mutations commit independently and protect reviewed snapshots', asy
   using db = await openTasks({file: ':memory:'});
   const task = add(db, null, 'first\r\n');
   assert.equal(task.description, 'first');
-  assert.deepEqual(task, get(db, null, 0));
+  assert.deepEqual(task, get(db, null, '0'));
   const updated = edit(db, task, 'changed\n');
   assert.equal(updated.description, 'changed');
   assert.notEqual(updated.version, task.version);
@@ -373,10 +373,10 @@ test('public batch operations preserve order and roll back as a unit', async () 
   assert.throws(() => addMany(db, null, ['first', ' ']), /Empty task/u);
   assert.equal(revision(db), 0);
   const tasks = addMany(db, null, ['first', 'second']);
-  assert.throws(() => removeMany(db, null, [0, 0]), /No task 0/u);
+  assert.throws(() => removeMany(db, null, ['0', '0']), /No task 0/u);
   assert.equal(revision(db), 2);
   assert.deepEqual(list(db, null), tasks);
-  assert.deepEqual(removeMany(db, null, [1, 0]), tasks.reverse());
+  assert.deepEqual(removeMany(db, null, ['1', '0']), tasks.reverse());
   assert.equal(count(db, null), 0);
   assert.equal(db.isTransaction, false);
 });
@@ -404,7 +404,7 @@ test('Tasks shares one connection across scoped and read-only views', async t =>
   assert.equal(moved.author, 'alice');
   assert.equal(tasks.current.count(), 0);
   const returned = other.move(moved, tasks.global);
-  assert.equal(returned.id, 1);
+  assert.equal(returned.id, '1');
   assert.equal(returned.uuid, local.uuid);
   assert.deepEqual(tasks.global.list(), [returned, global]);
   assert.equal(tasks.revision(), 6);
@@ -500,11 +500,11 @@ test('task errors expose scope, versions and recovery details', async () => {
     assert.ok(type.prototype instanceof TaskError);
   }
   const view = tasks.global;
-  assert.throws(() => view.get(10), {
+  assert.throws(() => view.get('A'), {
     constructor: TaskNotFoundError,
     name: 'TaskNotFoundError',
     cwd: null,
-    id: 10,
+    id: 'a',
     message: 'No task a in this list',
   });
   const original = view.add('first');
@@ -555,4 +555,50 @@ test('named options preserve guards and reject obsolete positional calls', async
   assert.throws(() => prune(db, undefined, true), TypeError);
   assert.deepEqual(view.list(), [task]);
   assert.equal(view.changes().length, 1);
+});
+
+test('base36 IDs round-trip through queries, mutations, errors and history', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  const view = tasks.current;
+  const rows = view.addMany(Array.from({length: 37}, (_, i) => `task ${i}`));
+  assert.deepEqual(rows.slice(-2).map(task => task.id), ['z', '10']);
+  assert.equal(view.get('10').description, 'task 36');
+  assert.equal(view.get('00A').id, 'a');
+  assert.equal(view.find('35')[0]?.id, 'z');
+  assert.deepEqual(view.list(), rows);
+
+  const edited = view.edit(view.get('Z'), 'edited');
+  assert.equal(edited.id, 'z');
+  assert.throws(() => view.remove('Z', {ifVersion: 'stale'}), {
+    constructor: VersionConflictError,
+    id: 'z',
+  });
+  const since = tasks.revision();
+  const removed = view.removeMany(['10', 'Z']);
+  assert.deepEqual(removed.map(task => task.id), ['10', 'z']);
+  assert.deepEqual(view.changes({since}).map(e => e.task.id), ['10', 'z']);
+  assert.equal(view.add('replacement').id, 'z');
+  assert.equal(view.remove('Z').id, 'z');
+});
+
+test('invalid IDs cannot select or delete a different task', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  const view = tasks.global;
+  const task = view.add('keep');
+  // @ts-expect-error Numeric IDs are ambiguous and rejected at runtime too.
+  assert.throws(() => view.remove(0), TypeError);
+  for (const id of ['', ' 0', '0!', '-1', '0.0']) {
+    assert.throws(() => view.get(id), TypeError);
+  }
+  assert.throws(() => view.removeMany(['0', 'zzzzzzzzzzzz']), RangeError);
+  assert.deepEqual(view.list(), [task]);
+});
+
+test('SQLite stores integer IDs for both tasks and history', async () => {
+  using db = await openTasks({file: ':memory:'});
+  addMany(db, null, Array.from({length: 11}, () => 'example'));
+  assert.equal(get(db, null, 'A').id, 'a');
+  const query = db.prepare(`SELECT id FROM tasks WHERE id = 10
+    UNION ALL SELECT id FROM task_changes WHERE id = 10`);
+  assert.deepEqual(query.all().map(row => row.id), [10, 10]);
 });

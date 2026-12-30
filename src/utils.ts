@@ -40,21 +40,6 @@ export async function scope(
 }
 
 /**
- * Parse a base36 task ID.
- *
- * @param value Command-line argument.
- * @returns Numeric ID.
- * @throws If the ID is invalid or exceeds the safe integer range.
- */
-export function parseId(value: string): number {
-  const id = Number.parseInt(value, 36);
-  if (!/^[a-z0-9]+$/iu.test(value) || !Number.isSafeInteger(id)) {
-    throw new Error(`Invalid task ID: ${value}`);
-  }
-  return id;
-}
-
-/**
  * Format a scope for terminal output.
  *
  * @param cwd Directory path or null for global tasks.

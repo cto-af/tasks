@@ -29,7 +29,9 @@ export interface Task {
 
   /** Original creator, or null when unknown. */
   readonly author: string | null;
-  readonly id: number;
+
+  /** Lowercase base36 ID, unique within the current list. */
+  readonly id: string;
   readonly cwd: string | null;
   readonly created: string;
   readonly description: string;
@@ -234,6 +236,24 @@ export function count(db: DB, cwd: string | null | undefined): number {
   return row?.total as number;
 }
 
+function parseId(value: string): number {
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9]+$/u.test(value)) {
+    throw new TypeError(`Invalid task ID: ${value}`);
+  }
+  const id = Number.parseInt(value, 36);
+  if (!Number.isSafeInteger(id)) {
+    throw new RangeError(`Invalid task ID: ${value}`);
+  }
+  return id;
+}
+
+// SQLite owns the numeric representation. Normalize each fresh row before
+// freezing it so every public path exposes the same lowercase ID.
+function snapshot(row: {[key: string]: sqlite.SQLOutputValue}): Task {
+  row.id = (row.id as number).toString(36);
+  return Object.freeze(row) as unknown as Task;
+}
+
 /**
  * Read tasks in creation order.
  *
@@ -262,24 +282,10 @@ export function list(
   const query = db.prepare(`
     SELECT tasks.* FROM ${from} ORDER BY tasks.created, tasks.rowid
   `);
-  const tasks = query.all(...params) as unknown as Task[];
-  for (const task of tasks) {
-    Object.freeze(task);
-  }
-  return tasks;
+  return query.all(...params).map(snapshot);
 }
 
-/**
- * Look up one task.
- *
- * @param db Open task database.
- * @param cwd Directory or null for global tasks.
- * @param id Numeric task ID.
- * @param options Optional version guard.
- * @returns The matching task.
- * @throws For an unknown ID or stale version.
- */
-export function get(
+function getByNumber(
   db: DB,
   cwd: string | null,
   id: number,
@@ -289,15 +295,34 @@ export function get(
   const {ifVersion: expected} = options;
   const task = db.prepare('SELECT * FROM tasks WHERE cwd IS ? AND id = ?').get(cwd, id);
   if (!task) {
-    throw new TaskNotFoundError(cwd, id);
+    throw new TaskNotFoundError(cwd, id.toString(36));
   }
   if (expected !== undefined && task.version !== expected) {
     throw new VersionConflictError(
-      {cwd, id, version: expected},
+      {cwd, id: id.toString(36), version: expected},
       task.version as string
     );
   }
-  return Object.freeze(task) as unknown as Task;
+  return snapshot(task);
+}
+
+/**
+ * Look up one task.
+ *
+ * @param db Open task database.
+ * @param cwd Directory or null for global tasks.
+ * @param id Base36 task ID.
+ * @param options Optional version guard.
+ * @returns The matching task.
+ * @throws For an unknown ID or stale version.
+ */
+export function get(
+  db: DB,
+  cwd: string | null,
+  id: string,
+  options: VersionOptions = {}
+): Task {
+  return getByNumber(db, cwd, parseId(id), options);
 }
 
 /**
@@ -310,7 +335,7 @@ export function get(
  */
 export function add(db: DB, cwd: string | null, description: string): Task {
   const text = clean(description);
-  return write(db, () => get(db, cwd, insert(db, cwd, text)));
+  return write(db, () => getByNumber(db, cwd, insert(db, cwd, text)));
 }
 
 /**
@@ -329,7 +354,7 @@ export function addMany(
   const texts = descriptions.map(clean);
   return write(db, () => texts.map(text => {
     const id = insert(db, cwd, text);
-    return get(db, cwd, id);
+    return getByNumber(db, cwd, id);
   }));
 }
 
@@ -344,20 +369,21 @@ export function addMany(
  */
 export function edit(db: DB, task: Task, description: string): Task {
   const text = clean(description);
+  const id = parseId(task.id);
   return write(db, () => {
     const result = db.prepare(`UPDATE tasks SET description = ?
       WHERE uuid = ? AND version = ? AND cwd IS ? AND id = ?`)
-      .run(text, task.uuid, task.version, task.cwd, task.id);
+      .run(text, task.uuid, task.version, task.cwd, id);
     if (!result.changes) {
       const row = db.prepare('SELECT version FROM tasks WHERE cwd IS ? AND id = ?')
-        .get(task.cwd, task.id);
+        .get(task.cwd, id);
       throw new VersionConflictError(
         task,
         (row?.version as string | undefined) ?? null,
         {message: 'Task changed during editing'}
       );
     }
-    return get(db, task.cwd, task.id);
+    return getByNumber(db, task.cwd, id);
   });
 }
 
@@ -366,19 +392,20 @@ export function edit(db: DB, task: Task, description: string): Task {
  *
  * @param db Open task database.
  * @param cwd Directory or null for global tasks.
- * @param id Numeric task ID.
+ * @param id Base36 task ID.
  * @param options Optional version guard.
  * @returns The task immediately before deletion.
  */
 export function remove(
   db: DB,
   cwd: string | null,
-  id: number,
+  id: string,
   options: VersionOptions = {}
 ): Task {
+  const numericId = parseId(id);
   return write(db, () => {
-    const task = get(db, cwd, id, options);
-    db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?').run(cwd, id);
+    const task = getByNumber(db, cwd, numericId, options);
+    db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?').run(cwd, numericId);
     return task;
   });
 }
@@ -388,18 +415,19 @@ export function remove(
  *
  * @param db Open task database.
  * @param cwd Directory or null for global tasks.
- * @param ids Numeric task IDs.
+ * @param ids Base36 task IDs.
  * @returns Pre-deletion snapshots in input order.
  */
 export function removeMany(
   db: DB,
   cwd: string | null,
-  ids: readonly number[]
+  ids: readonly string[]
 ): Task[] {
+  const numericIds = ids.map(parseId);
   return write(db, () => {
     const statement = db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?');
-    return ids.map(id => {
-      const task = get(db, cwd, id);
+    return numericIds.map(id => {
+      const task = getByNumber(db, cwd, id);
       statement.run(cwd, id);
       return task;
     });
@@ -431,7 +459,7 @@ export function move(db: DB, task: Task, target: string | null): Task {
     const next = nextId(db, target);
     db.prepare('UPDATE tasks SET cwd = ?, id = ? WHERE uuid = ?')
       .run(target, next, current.uuid);
-    return get(db, target, next);
+    return getByNumber(db, target, next);
   });
 }
 
@@ -567,7 +595,7 @@ function readBatch(
       changed,
       actor,
       action,
-      task: Object.freeze(task),
+      task: snapshot(task),
     })) as unknown as TaskChange[];
     return {head, events};
   } finally {
@@ -662,12 +690,12 @@ export interface TaskQuery {
 /** One directory or the global list, bound to a Tasks connection. */
 export interface TaskList extends TaskQuery {
   readonly cwd: string | null;
-  get(id: number, options?: VersionOptions): Task;
+  get(id: string, options?: VersionOptions): Task;
   add(description: string): Task;
   addMany(descriptions: readonly string[]): Task[];
   edit(task: Task, description: string): Task;
-  remove(id: number, options?: VersionOptions): Task;
-  removeMany(ids: readonly number[]): Task[];
+  remove(id: string, options?: VersionOptions): Task;
+  removeMany(ids: readonly string[]): Task[];
 
   /** Move to another list owned by the same Tasks instance. */
   move(task: Task, target: TaskList): Task;

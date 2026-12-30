@@ -9,7 +9,6 @@ import {
   localTime,
   milliseconds,
   parseBatch,
-  parseId,
   parseRevision,
   scope,
 } from './utils.js';
@@ -113,19 +112,17 @@ export function createProgram(options: ProgramOptions = {}): Command {
       const jsonZone = Temporal.Now.timeZoneId();
       const rows = tasks.map(task => ({
         ...task,
-        id: task.id.toString(36),
         created: localTime(task.created, jsonZone),
       }));
       printLine(JSON.stringify(single ? rows[0] : rows));
       return;
     }
     for (const {id, cwd, created, author, description} of tasks) {
-      const value = id.toString(36);
       if (opts.ids) {
-        printLine(value);
+        printLine(id);
         continue;
       }
-      const fields = [formatId(value)];
+      const fields = [formatId(id)];
       if (opts.all) {
         fields.push(style(cwd === null ? 'magenta' : 'green', label(cwd)));
       }
@@ -158,7 +155,6 @@ export function createProgram(options: ProgramOptions = {}): Command {
 
   function changeRecord(change: TaskChange, opts: View): string {
     const {action, task} = change;
-    const id = task.id.toString(36);
     const end = opts.null ? '\0' : '\n';
     if (opts.json) {
       const zone = Temporal.Now.timeZoneId();
@@ -166,7 +162,6 @@ export function createProgram(options: ProgramOptions = {}): Command {
       const changed = localTime(change.changed, zone);
       return JSON.stringify({
         ...task,
-        id,
         action,
         actor: change.actor,
         created,
@@ -174,7 +169,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
         revision: change.revision,
       }) + end;
     }
-    const fields = [formatId(id, opts.null), action];
+    const fields = [formatId(task.id, opts.null), action];
     if (opts.long) {
       const created = localTime(task.created, Temporal.Now.timeZoneId());
       fields.push(opts.null ? created : style('dim', created), change.actor ?? '-');
@@ -317,7 +312,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .action(async (value: string, opts: View) => {
       using tasks = await Tasks.open();
       const view = await scope(tasks, opts);
-      const task = view.get(parseId(value));
+      const task = view.get(value);
       display([task], {...opts, all: true, long: true}, true);
     });
 
@@ -329,7 +324,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       display(tasks, opts, !opts.batch && tasks.length === 1);
     } else if (printId) {
       for (const task of tasks) {
-        printLine(formatId(task.id.toString(36)));
+        printLine(formatId(task.id));
       }
     }
   }
@@ -366,11 +361,10 @@ export function createProgram(options: ProgramOptions = {}): Command {
       if (opts.ifVersion !== undefined && values.length !== 1) {
         throw new Error('--if-version requires exactly one task ID');
       }
-      const ids = values.map(parseId);
-      const [first] = ids;
-      const removed = ids.length === 1 && first !== undefined ?
+      const [first] = values;
+      const removed = values.length === 1 && first !== undefined ?
         [view.remove(first, opts)] :
-        view.removeMany(ids);
+        view.removeMany(values);
       confirm(opts, removed);
     });
 
@@ -395,8 +389,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       }
       using tasks = await Tasks.open(opts);
       const view = await scope(tasks, opts);
-      const id = parseId(value);
-      const task = view.get(id, opts);
+      const task = view.get(value, opts);
       const description = text ?? await openEditor(task.description, streams);
       const updated = view.edit(task, description);
       confirm(opts, [updated]);
@@ -411,8 +404,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       using tasks = await Tasks.open(opts);
       const view = await scope(tasks, opts);
       const target = await tasks.directory(dir);
-      const id = parseId(value);
-      const next = view.move(view.get(id, opts), target);
+      const next = view.move(view.get(value, opts), target);
       confirm(opts, [next], true);
     });
 

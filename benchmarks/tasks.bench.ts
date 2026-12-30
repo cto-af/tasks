@@ -34,6 +34,7 @@ for (const size of [10, 1000]) {
   });
 
   const head = revision(db);
+  const lastId = (size - 1).toString(36);
   const file = path.join(dir, `${size}.db`);
   await backup(db, file);
 
@@ -48,13 +49,13 @@ for (const size of [10, 1000]) {
   }
 
   function edit(): string {
-    const task = get(db, dense, 0);
+    const task = get(db, dense, '0');
     const text = task.description === 'Task 0' ? 'Edited' : 'Task 0';
     return editTask(db, task, text).version;
   }
 
-  function roundTrip(): number {
-    const moved = move(db, get(db, dense, 0), gap);
+  function roundTrip(): string {
+    const moved = move(db, get(db, dense, '0'), gap);
     return move(db, moved, dense).id;
   }
 
@@ -69,19 +70,19 @@ for (const size of [10, 1000]) {
     return seen;
   }
 
-  function cycle(cwd: string): number {
+  function cycle(cwd: string): string {
     const task = add(db, cwd, 'New task');
     return remove(db, cwd, task.id).id;
   }
 
   assert.equal(head, 3 * size);
   assert.equal(await snapshot(), size);
-  assert.equal(get(db, dense, 0).author, 'benchmark');
+  assert.equal(get(db, dense, '0').author, 'benchmark');
   assert.equal(changes(db, dense, {since: head}).length, 0);
   assert.equal(changes(db, dense, {since: head - 3}).length, 1);
   assert.equal(changes(db, undefined, {since: 0}).length, head);
   assert.notEqual(edit(), edit());
-  assert.equal(roundTrip(), 0);
+  assert.equal(roundTrip(), '0');
   assert.deepEqual(changes(db, undefined, {since: head}).map(e => e.action), [
     'ed',
     'ed',
@@ -90,10 +91,10 @@ for (const size of [10, 1000]) {
     'rm',
     'ad',
   ]);
-  assert.equal(cycle(dense), size);
-  assert.equal(cycle(gap), 1);
+  assert.equal(cycle(dense), size.toString(36));
+  assert.equal(cycle(gap), '1');
   reset.run(head);
-  assert.equal(get(db, dense, size - 1).description, `Task ${size - 1}`);
+  assert.equal(get(db, dense, lastId).description, `Task ${size - 1}`);
   assert.equal(count(db, dense), size);
   assert.equal(count(db, null), size);
   assert.equal(count(db, undefined), 3 * size);
@@ -106,7 +107,7 @@ for (const size of [10, 1000]) {
   assert.equal(list(db, undefined, {search}).length, 3);
 
   const iterations = 20000 / size;
-  measure(`get by ID / ${size}`, () => get(db, dense, size - 1), 2000);
+  measure(`get by ID / ${size}`, () => get(db, dense, lastId), 2000);
   measure(`find directory / ${size}`, () => list(db, dense, {search}), 500);
   measure(`find all / ${3 * size}`, () => list(db, undefined, {search}), 500);
   measure(`count directory / ${size}`, () => count(db, dense), 1000);

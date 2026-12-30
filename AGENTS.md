@@ -64,7 +64,8 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
   all-lists query. Use `cwd IS ?`. SQLite allows duplicate NULLs under
   `UNIQUE(cwd, id)`, so retain the partial unique index for global IDs.
 - Allocate the lowest unused integer from zero per scope. Accept base36
-  case-insensitively and emit lowercase. IDs convey neither age nor priority.
+  strings case-insensitively and emit lowercase throughout the public API.
+  Keep task IDs numeric only in storage and allocation. IDs convey neither age nor priority.
   `del`, `done`, and `rm` free IDs immediately. Removed text remains until pruned.
 - `task_search` is an external-content FTS5 index keyed by SQLite rowid.
   Keep the insert, update and delete triggers in sync with schema changes.

@@ -135,7 +135,10 @@ continue to refer to the current task in the selected list.
 ## TypeScript API
 
 Open one `Tasks` instance and choose a list. Each mutation runs in its own
-transaction and returns the affected task. IDs in this API are numeric.
+transaction and returns the affected task. Task IDs are base36 strings,
+just like CLI IDs. Inputs accept either case and results use lowercase.
+For example, `project.get('10')` looks up the task after `'z'` in ID order.
+Numeric IDs are rejected. Revision numbers remain integers.
 
 Task objects are read-only snapshots, frozen at runtime. Edits and moves
 return a new snapshot and leave earlier ones unchanged. You can reorder
