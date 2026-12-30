@@ -3,10 +3,38 @@
 `t` keeps a task list for each working directory and a global list for the
 current user. Requires Node.js 26 or newer.
 
-## Try it locally
+## Agent skill
 
-Run `pnpm install` and `pnpm build`, then use `node lib/cli.js` in place of
-`t`. To install the built CLI globally from this checkout, run `npm install -g .`.
+The package includes the [`tasks` skill](SKILL.md). Its primary purpose is
+to **turn recommendations into project tasks automatically**. When an agent
+uses the skill and recommends two or more actions for you, it checks the
+project's list, adds missing tasks in dependency order, and
+shows each task ID beside its recommendation. You don't need to ask it
+to save them separately.
+
+The skill uses the **project’s top-level directory** unless you explicitly
+choose another scope. In Git, it runs `git rev-parse --show-toplevel` so
+work in any subdirectory shares the same list. Outside Git, it uses the
+project root identified by you or the workspace. The CLI itself still
+defaults to the current directory.
+
+For example, if the agent recommends adding a regression test and then fixing
+a bug, it records the test first. If the test already has a task, the agent
+reuses its ID and adds only the fix. Ask for advice only if you want to
+skip task creation.
+
+The skill also follows changes during a session and reports which verified
+tasks it closes. Agents identify their writes through `T_AUTHOR`, using
+a stable name such as `CODEX` or `CLAUDE`. You can set `T_AUTHOR` to
+choose a different label.
+
+## Installation
+
+```sh
+npm install -g @cto.af/tasks
+```
+
+## Quick start
 
 ```sh
 t add "Review the parser changes"
@@ -95,8 +123,8 @@ single-task deletion. For example, in Fish with `jq` installed,
 ```fish
 set task (t show 0 --json)
 echo "$task" | jq .
-set version (echo "$task" | jq -r .version)
-t edit 0 --if-version "$version" "Revised description"
+set task_version (echo "$task" | jq -r .version)
+t edit 0 --if-version "$task_version" "Revised description"
 ```
 
 If the task changed or its ID was reused, the command exits with an error
@@ -208,14 +236,6 @@ the same scope and oldest-first order as `t ls`. See the
 Put options after the command name, as in `t add -g "Renew passport"`.
 With no command, options apply to `list`, so `t -lg` works like `t ls -lg`.
 Use `t <command> --help` to see its options.
-
-Text output right-aligns IDs in a field at least two characters wide.
-JSON and `--ids` return unpadded IDs.
-
-On a terminal, `t ls` wraps single-line descriptions to the available width.
-Continuation lines align with the start of the description, including with
-`-l` and `--all`. Piped output and multiline descriptions keep their usual
-formatting.
 
 Terminal output highlights IDs and scopes and dims timestamps. Set
 `NO_COLOR=1` to disable styling. Pipes, JSON and `--ids` stay plain.

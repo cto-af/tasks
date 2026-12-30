@@ -5,6 +5,8 @@
   "main": "lib/index.js",
   "exports": "./lib/index.js",
   "files": [
+    "SKILL.md",
+    "agents/openai.yaml",
     "lib/*",
     "completions/*"
   ],

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project Tasks"
+  short_description: "Automatically save recommended project follow-ups"
+  default_prompt: "Use $tasks to recommend next steps for this project and include their task IDs."
