@@ -55,3 +55,11 @@ test('editor passes literal arguments and cleans up on success and failure', asy
     assert.deepEqual(await readdir(tmp), []);
   }
 });
+
+test('editor falls back to vi when neither editor variable is set', async t => {
+  const {dir, setEnv} = await fixture(t);
+  setEnv('EDITOR');
+  setEnv('VISUAL');
+  setEnv('PATH', dir);
+  await assert.rejects(edit('original', process), {code: 'ENOENT', path: 'vi'});
+});

@@ -25,6 +25,7 @@ t done 0
 | --- | --- |
 | `t`, `t ls`, `t list` | Show the current directory's tasks, oldest first. |
 | `t add [description]` | Print the new ID. Omit the description to read stdin until EOF. |
+| `t add --batch [json]` | Create tasks together from a JSON array or stdin. |
 | `t show <id>` | Show the full text, creation time, author and directory. |
 | `t edit` | Open a blank editor to create a task and print its new ID. |
 | `t edit <id> [description]` | Replace the text or open `$EDITOR` (fallbacks are `$VISUAL` and `vi`). |
@@ -46,6 +47,21 @@ are preserved. Trailing line breaks are removed and blank tasks are rejected.
 Each list reuses its lowest free base36 ID, starting at `0` and continuing
 through `9`, `a` to `z`, then `10`. Input accepts either case. IDs carry no
 priority or age information. Deleted tasks remain in the change log.
+
+## Batch creation
+
+```fish
+echo '["Review the parser", "Update tests"]' | t add --batch -j
+t add --batch -g '[{"description":"Renew passport"}]'
+```
+
+Each array element must be a nonblank string or an object containing only
+a `description` string. The whole batch shares one scope and writer. If any
+entry fails, no tasks or changes are committed and no IDs are printed.
+
+By default, each new ID prints on its own line. With `-j`, the result is
+always an array of full tasks in input order, even for one task. An empty
+array creates nothing. Without `--batch`, JSON text remains a single task.
 
 ## Authors and mutation results
 

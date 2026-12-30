@@ -9,6 +9,7 @@ import {
   label,
   localTime,
   milliseconds,
+  parseBatch,
   parseId,
   parseRevision,
   scope,
@@ -99,6 +100,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     quiet?: boolean;
     ifVersion?: string;
     author?: string;
+    batch?: boolean;
   }
 
   function display(tasks: Task[], opts: View, single = false): void {
@@ -297,7 +299,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       return;
     }
     if (opts.json) {
-      display(tasks, opts, tasks.length === 1);
+      display(tasks, opts, !opts.batch && tasks.length === 1);
     } else if (printId) {
       for (const task of tasks) {
         printLine(formatId(task.id.toString(36)));
@@ -306,14 +308,18 @@ export function createProgram(options: ProgramOptions = {}): Command {
   }
 
   async function add(opts: View, text: string): Promise<void> {
-    const description = clean(text);
+    const descriptions = opts.batch ? parseBatch(text) : [clean(text)];
     const cwd = await scope(opts);
     using db = await openTasks(undefined, opts.author);
-    const task = write(db, () => get(db, cwd, insert(db, cwd, description)));
-    confirm(opts, [task], true);
+    const tasks = write(db, () => descriptions.map(description => {
+      const id = insert(db, cwd, description);
+      return get(db, cwd, id);
+    }));
+    confirm(opts, tasks, true);
   }
 
   taskCommand('add [description]').description('Add a task from an argument or stdin')
+    .option('--batch', 'add a JSON array of tasks atomically')
     .addOption(authorOption)
     .addOption(quietOption)
     .addOption(jsonOption)

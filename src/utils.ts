@@ -139,3 +139,27 @@ export function parseRevision(value: string): number {
   }
   return rev;
 }
+
+/**
+ * Validate a complete batch before opening a write transaction.
+ *
+ * @param text JSON array of descriptions or single-field task objects.
+ * @returns Clean descriptions in input order.
+ * @throws If any entry is invalid.
+ */
+export function parseBatch(text: string): string[] {
+  const items: unknown = JSON.parse(text);
+  if (!Array.isArray(items)) {
+    throw new Error('Expected a JSON array for --batch');
+  }
+  return items.map((item: unknown, index) => {
+    const description = item && typeof item === 'object' &&
+      'description' in item && Object.keys(item).length === 1 ?
+      item.description :
+      item;
+    if (typeof description !== 'string' || !description.trim()) {
+      throw new Error(`Expected a nonblank description at batch item ${index + 1}`);
+    }
+    return clean(description);
+  });
+}

@@ -25,6 +25,8 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
 - `add` without an argument reads stdin to EOF. Preserve embedded newlines,
   strip trailing line breaks and reject blank text. Add and move print the
   allocated ID by default. Keep stdout scriptable.
+- `add --batch` validates the entire JSON array before one write transaction.
+  With `-j` it always returns an array in input order.
 - Store creation times in UTC. Display ISO 8601 in the current timezone
   using the offset at creation, including in JSON. Preserve creation time
   on edit and move. List oldest first, breaking ties by rowid.

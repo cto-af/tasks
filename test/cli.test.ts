@@ -578,3 +578,95 @@ test('multi-delete JSON returns snapshots in argument order after commit', async
   await assert.rejects(run(['del', '-gj', '1', '9']), /No task 9/u);
   assert.deepEqual(JSON.parse(await run(['rm', '-gj', '1', '0'])), [b, a]);
 });
+
+test('batch creation returns committed tasks in input order and reuses gaps', async t => {
+  await fixture(t);
+  const args = ['add', '--batch', '-g'];
+  assert.equal(await run(args, '["a","b","c"]'), ' 0\n 1\n 2');
+  await run(['rm', '-g', '1']);
+  const batch = JSON.stringify(['line\nbreak\r\n', {description: 'last'}]);
+  const tasks = JSON.parse(await run([...args, '-j', '--author', 'CODEX', batch]));
+  assert.deepEqual(tasks.map((task: {id: string}) => task.id), ['1', '3']);
+  assert.equal(tasks[0].description, 'line\nbreak');
+  assert.equal(tasks[1].author, 'CODEX');
+  for (const task of tasks) {
+    assert.deepEqual(task, JSON.parse(await run(['show', '-gj', task.id])));
+  }
+  assert.equal(await run(['count']), '0');
+  assert.equal(await run([...args, '-j'], '[]'), '[]');
+  assert.equal(JSON.parse(await run([...args, '-j'], '["one"]')).length, 1);
+  assert.equal(await run([...args, '-q'], '["silent"]'), '');
+  assert.equal(await run(['add'], batch), ' 0');
+  assert.equal(JSON.parse(await run(['show', '-j', '0'])).description, batch);
+});
+
+test('invalid batches and failed inserts leave no tasks or revisions', async t => {
+  await fixture(t);
+  const args = ['add', '--batch', '-j'];
+  await assert.rejects(run(args, '['), SyntaxError);
+  await assert.rejects(run(args, '{}'), /array/u);
+  for (const bad of [null, 1, ' ', {}, {description: 'text', id: 0}]) {
+    await assert.rejects(run(args, JSON.stringify(['first', bad])), /item 2/u);
+  }
+  using db = await openTasks();
+  db.exec(`CREATE TRIGGER fail_second BEFORE INSERT ON tasks WHEN new.id = 1 BEGIN
+    SELECT RAISE(ABORT, 'second insert failed');
+  END;`);
+  await assert.rejects(run(args, '["first","second"]'), /second insert failed/u);
+  assert.equal(await run(['count']), '0');
+  assert.equal(await run(['revision']), '0');
+  assert.equal(await run(['find', 'first']), '');
+});
+
+test('missing writer identity stays null in JSON and displays as a dash', async t => {
+  const {setEnv} = await fixture(t);
+  setEnv('USER');
+  setEnv('T_AUTHOR');
+  assert.equal(JSON.parse(await run(['add', '-j', 'anonymous'])).author, null);
+  assert.equal(JSON.parse(await run(['changes', '-j'])).actor, null);
+  assert.match(await run(['ls', '-l']), / {2}- {2}anonymous$/u);
+  assert.match(await run(['changes', '-l']), / {2}- {2}anonymous$/u);
+});
+
+test('changes and watch wait for slow output without dropping records', {timeout: 3000}, async t => {
+  await fixture(t);
+  await run(['add', '--batch', '["first","second"]']);
+  for (const command of ['changes', 'watch']) {
+    const controller = new AbortController();
+    const records: string[] = [];
+    const stdout = new Writable({
+      highWaterMark: 1,
+      write(chunk, _encoding, callback): void {
+        setImmediate(() => {
+          records.push(chunk.toString());
+          callback();
+          if (records.length === 2) {
+            controller.abort();
+          }
+        });
+      },
+    });
+    const signal = AbortSignal.any([t.signal, controller.signal]);
+    const program = createProgram({stdout, signal});
+    await program.parseAsync([command, '--since', '0'], {from: 'user'});
+    assert.deepEqual(records, [' 0  ad  first\n', ' 1  ad  second\n']);
+  }
+});
+
+test('CLI reports a non-Error rejection from stdin without writing a task', async t => {
+  const {dir} = await fixture(t);
+  const preload = path.join(dir, 'stdin.mjs');
+  await writeFile(preload, `
+    process.stdin[Symbol.asyncIterator] = async function* () {
+      yield 'partial task';
+      throw 'input interrupted';
+    };
+  `);
+  const result = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, 'lib/cli.js', 'add'], {
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /input interrupted/u);
+  assert.equal(await run(['count']), '0');
+});

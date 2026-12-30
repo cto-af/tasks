@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
 import {fixture} from './fixture.ts';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {test} from 'node:test';
 
 test('databasePath resolves relative paths and preserves :memory:', t => {
@@ -252,4 +253,38 @@ test('writer identity is connection-local and authors are immutable', async t =>
   second.exec("UPDATE tasks SET description = 'edited'");
   assert.equal(get(second, null, 0).author, 'alice');
   assert.deepEqual(changes(first, null, 0).map(e => e.actor), ['alice', 'bob']);
+});
+
+test('aborting during replay stops before the next buffered change', async t => {
+  const {file} = await fixture(t);
+  using db = await openTasks(file);
+  write(db, () => {
+    insert(db, null, 'first');
+    insert(db, null, 'second');
+  });
+  const controller = new AbortController();
+  const stream = watch(null, {file, since: 0, signal: controller.signal});
+  assert.equal((await stream.next()).value.task.description, 'first');
+  controller.abort();
+  assert.equal((await stream.next()).done, true);
+});
+
+test('watch propagates polling errors from invalid JavaScript options', async () => {
+  const stream = watch(null, {file: ':memory:', signal: Object.create(null)});
+  await assert.rejects(stream.next(), {code: 'ERR_INVALID_ARG_TYPE'});
+});
+
+test('insert falls back to a v4 UUID on Node without randomUUIDv7', () => {
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import crypto from 'node:crypto';
+    import {syncBuiltinESMExports} from 'node:module';
+    crypto.randomUUIDv7 = undefined;
+    syncBuiltinESMExports();
+    const {get, insert, openTasks, write} = await import('@cto.af/tasks');
+    using db = await openTasks(':memory:');
+    const id = write(db, () => insert(db, null, 'fallback'));
+    process.stdout.write(get(db, null, id).uuid);
+  `], {encoding: 'utf8'});
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
 });
