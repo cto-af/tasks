@@ -28,9 +28,10 @@ t done 0
 | `t show <id>` | Show the full text, creation time and directory. |
 | `t edit` | Open a blank editor to create a task and print its new ID. |
 | `t edit <id> [description]` | Replace the text or open `$EDITOR` (fallbacks are `$VISUAL` and `vi`). |
-| `t del <id>...`, `t done <id>...`, `t rm <id>...` | Permanently remove tasks. If any ID is missing, keep them all. |
+| `t del <id>...`, `t done <id>...`, `t rm <id>...` | Remove tasks from the active list. If any ID is missing, keep them all. |
 | `t find <query>` | Search descriptions with SQLite FTS5. |
 | `t watch` | Print additions, edits and removals. Stop with Ctrl-C. |
+| `t revision` | Print the latest database-wide change number. |
 | `t which` | Print the absolute SQLite database path without opening it. |
 | `t count` | Print the number of tasks. |
 | `t mv <id> <dir>` | Move to an existing directory, keeping the creation time. Print the destination ID. |
@@ -43,7 +44,7 @@ are preserved. Trailing line breaks are removed and blank tasks are rejected.
 
 Each list reuses its lowest free base36 ID, starting at `0` and continuing
 through `9`, `a` to `z`, then `10`. Input accepts either case. IDs carry no
-priority or age information. There is no archive.
+priority or age information. Deleted tasks remain in the change log.
 
 ## Conditional changes
 
@@ -66,6 +67,21 @@ and leaves the list unchanged. Read the task again before retrying.
 `del`, `rm`, `done` and `mv` accept the same flag. Without it, short IDs
 continue to refer to the current task in the selected list.
 
+## Revisions
+
+A new database starts at revision zero. Each addition, edit or removal
+gets a database-wide revision number in the same transaction as the task
+change. A move produces two revisions, one for each affected list.
+No-op edits and rolled-back transactions leave the revision unchanged.
+
+The change log retains task text, including earlier edits and removed
+tasks, indefinitely. Removing a task frees its ID immediately.
+
+The TypeScript API exposes `revision(db)` and `changes(db, cwd, since)`.
+The latter returns snapshots after the specified revision in ascending
+order. Pass a directory, `null` for global tasks or `undefined` for all lists.
+Keep using the per-task `version` token for conditional updates.
+
 ## Watch
 
 `t watch` skips the initial list and reports changes in the
@@ -73,10 +89,11 @@ current directory. Use `-g` for global tasks, `-C` for another directory or
 `--all` for every list.
 
 Each record contains the ID, action and full description, including embedded
-newlines. `ad` and `ed` show the new text. `rm` shows the last observed text.
+newlines. `ad` and `ed` show the new text. `rm` shows the text at deletion.
 `-l` inserts the creation timestamp after the action. Fields are
 separated by two spaces. `-0` (`--null`) replaces the final newline with
-a NUL byte. Use `-j` for one JSON object per change, including `action` and `cwd`.
+a NUL byte. Use `-j` for one JSON object per change, including
+`action`, `cwd`, `revision` and the change timestamp `changed`.
 
 ```fish
 t watch -gl
@@ -90,8 +107,8 @@ Changes do not reset the timer. Without a timeout, watch runs until interrupted.
 
 Watch checks for changes every 500 ms by default. Use `t watch --poll 100`
 to check every 100 ms. The interval must be a positive integer in milliseconds.
-Intermediate changes between polls
-can be missed. A move produces `rm` in the source list and `ad` in the
+Watch reads every committed change since it started, including tasks
+added and removed between polls. A move produces `rm` in the source list and `ad` in the
 destination list.
 
 ## Search

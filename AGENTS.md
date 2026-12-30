@@ -36,9 +36,12 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
 - When migration code is added, test upgrading a temporary copy of each
   supported older fixture to the current schema. Verify `PRAGMA user_version`,
   task identities and contents, SQLite integrity, and FTS5 search results.
-- Schema version 1 uses `PRAGMA user_version`. Until the first release,
+- Schema version 2 uses `PRAGMA user_version`. Until the first release,
   keep upgrades out of the application. Back up and update the user's
   database separately when the schema changes.
+- SQLite triggers append task snapshots to `task_changes` in the same
+  transaction as each mutation. Revisions are database-wide. A move
+  records `rm` then `ad`. Watch reads changes in revision order.
 - UUIDs survive edits and moves. Use the opaque `version` from a task's
   JSON with `--if-version` when acting on a previously observed task.
 
@@ -50,7 +53,7 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
   `UNIQUE(cwd, id)`, so retain the partial unique index for global IDs.
 - Allocate the lowest unused integer from zero per scope. Accept base36
   case-insensitively and emit lowercase. IDs convey neither age nor priority.
-  `del`, `done`, and `rm` permanently remove tasks and free IDs immediately.
+  `del`, `done`, and `rm` free IDs immediately. Removed text remains in the log.
 - `task_search` is an external-content FTS5 index keyed by SQLite rowid.
   Keep the insert, update and delete triggers in sync with schema changes.
   `find` accepts FTS5 expressions and preserves chronological order.

@@ -23,7 +23,7 @@ export interface Task {
   description: string;
 }
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 // eslint-disable-next-line n/no-unsupported-features/node-builtins -- fallback for Node 26.0
 const newUUID = crypto.randomUUIDv7 ?? crypto.randomUUID;
 
@@ -56,10 +56,42 @@ function initialize(db: DB): void {
     WHEN new.uuid IS NOT old.uuid BEGIN
       SELECT RAISE(ABORT, 'Task UUID is immutable');
     END;
+    CREATE TABLE task_changes (
+      revision INTEGER PRIMARY KEY AUTOINCREMENT,
+      changed TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+      action TEXT NOT NULL CHECK(action IN ('ad', 'ed', 'rm')),
+      id INTEGER NOT NULL,
+      cwd TEXT,
+      created TEXT NOT NULL,
+      description TEXT NOT NULL,
+      uuid TEXT NOT NULL,
+      version TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX changes_by_scope ON task_changes(cwd, revision);
+
+    CREATE TRIGGER log_insert AFTER INSERT ON tasks BEGIN
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version)
+        VALUES ('ad', new.id, new.cwd, new.created, new.description, new.uuid, new.version);
+    END;
+    CREATE TRIGGER log_delete AFTER DELETE ON tasks BEGIN
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version)
+        VALUES ('rm', old.id, old.cwd, old.created, old.description, old.uuid, old.version);
+    END;
     CREATE TRIGGER tasks_version AFTER UPDATE OF description, cwd, id ON tasks
     WHEN new.description IS NOT old.description OR new.cwd IS NOT old.cwd
       OR new.id IS NOT old.id BEGIN
+      -- Record the old location before publishing the new one.
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version)
+        SELECT 'rm', old.id, old.cwd, old.created, old.description, old.uuid, old.version
+        WHERE new.cwd IS NOT old.cwd OR new.id IS NOT old.id;
+
       UPDATE tasks SET version = lower(hex(randomblob(16))) WHERE rowid = new.rowid;
+      -- Read the refreshed version from tasks, since new.version is still the old token.
+      INSERT INTO task_changes(action, id, cwd, created, description, uuid, version)
+        SELECT CASE WHEN new.cwd IS NOT old.cwd OR new.id IS NOT old.id
+                    THEN 'ad' ELSE 'ed' END,
+               id, cwd, created, description, uuid, version
+        FROM tasks WHERE rowid = new.rowid;
     END;
     CREATE UNIQUE INDEX global_id ON tasks(id) WHERE cwd IS NULL;
 
@@ -271,33 +303,61 @@ export interface WatchOptions {
   /** Abort to stop watching. */
   signal?: AbortSignal;
 
-  /** Called once the initial snapshot is complete. */
+  /** Called once the initial revision is captured. */
   onReady?(): void;
 }
 
 export interface TaskChange {
+  revision: number;
+  changed: string;
   action: 'ad' | 'rm' | 'ed';
   task: Task;
 }
 
 /**
- * Include the scope and ID so a move produces a removal and an addition.
+ * Read the latest change number across all scopes.
  *
- * @param tasks Tasks visible to the watcher.
- * @returns Tasks keyed by scope, ID and UUID.
+ * @param db Open task database.
+ * @returns The last revision, or zero for an empty history.
  */
-function snapshot(tasks: Task[]): Map<string, Task> {
-  const result = new Map<string, Task>();
-  for (const task of tasks) {
-    const {cwd, id, uuid} = task;
-    result.set(JSON.stringify([cwd, id, uuid]), task);
-  }
-  return result;
+export function revision(db: DB): number {
+  return db.prepare('SELECT coalesce(max(revision), 0) AS rev FROM task_changes')
+    .get()?.rev as number;
 }
 
 /**
- * Watch commits from other connections using a dedicated SQLite connection.
- * Changes between polls are coalesced. The initial list is not emitted.
+ * Read task snapshots in revision order, including removed tasks.
+ *
+ * @param db Open task database.
+ * @param cwd Directory or null for global tasks. Use undefined for all lists.
+ * @param since Exclusive lower bound on revision numbers.
+ * @returns Changes in the selected scope.
+ * @throws If the revision is not a nonnegative safe integer.
+ */
+export function changes(
+  db: DB,
+  cwd: string | null | undefined,
+  since: number
+): TaskChange[] {
+  if (!Number.isSafeInteger(since) || since < 0) {
+    throw new RangeError('Invalid revision');
+  }
+  const query = db.prepare(`
+    SELECT * FROM task_changes WHERE revision > ?
+      ${cwd === undefined ? '' : 'AND cwd IS ?'}
+    ORDER BY revision
+  `);
+  const rows = query.all(...(cwd === undefined ? [since] : [since, cwd]));
+  return rows.map(({revision: rev, changed, action, ...task}) => ({
+    revision: rev,
+    changed,
+    action,
+    task,
+  })) as unknown as TaskChange[];
+}
+
+/**
+ * Watch changes committed after the initial revision on a dedicated connection.
  *
  * @param cwd Directory or null for global tasks. Use undefined for all lists.
  * @param options Database, polling and cancellation settings.
@@ -309,9 +369,7 @@ export async function *watch(
 ): AsyncGenerator<TaskChange> {
   const {file, poll = 500, signal, onReady} = options;
   using db = await openTasks(file);
-  const version = db.prepare('PRAGMA data_version');
-  let previous = version.get()?.data_version;
-  let seen = snapshot(list(db, cwd));
+  let cursor = revision(db);
   onReady?.();
   while (!signal?.aborted) {
     try {
@@ -322,32 +380,13 @@ export async function *watch(
       }
       throw error;
     }
-    const current = version.get()?.data_version;
-    if (current === previous) {
-      continue;
-    }
-    previous = current;
-    const next = snapshot(list(db, cwd));
-    // Report a removal before any new task reusing the same ID.
-    for (const [key, old] of seen) {
+    // Materialize each batch before yielding so slow readers hold no lock.
+    for (const change of changes(db, cwd, cursor)) {
       if (signal?.aborted) {
         return;
       }
-      const task = next.get(key);
-      if (!task) {
-        yield {action: 'rm', task: old};
-      } else if (old.description !== task.description) {
-        yield {action: 'ed', task};
-      }
+      cursor = change.revision;
+      yield change;
     }
-    for (const [key, task] of next) {
-      if (signal?.aborted) {
-        return;
-      }
-      if (!seen.has(key)) {
-        yield {action: 'ad', task};
-      }
-    }
-    seen = next;
   }
 }

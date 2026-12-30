@@ -471,3 +471,43 @@ test('reused IDs reject prior versions even for identical descriptions', async t
   await assert.rejects(run(['del', '-g', '0', '1', ...guard]), /exactly one/u);
   assert.equal(await run(['count', '-g']), '1');
 });
+
+test('revision tracks all scopes and watch preserves changes within a poll', async t => {
+  const {setEnv} = await fixture(t);
+  setEnv('TZ', 'Asia/Kathmandu');
+  assert.equal(await run(['revision']), '0');
+  await run(['add', '-g', 'global']);
+  const ready = Promise.withResolvers<undefined>();
+  const stdout = new PassThrough();
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  let output = '';
+  stdout.setEncoding('utf8').on('data', chunk => {
+    output += chunk;
+  });
+  const program = createProgram({
+    stdout,
+    signal: controller.signal,
+    onWatchReady: () => ready.resolve(undefined),
+  });
+  const done = program.parseAsync(['watch', '-j0', '--poll', '25'], {from: 'user'});
+  await Promise.race([ready.promise, done]);
+  using db = await openTasks();
+  write(db, () => {
+    insert(db, process.cwd(), 'temporary');
+    db.exec("UPDATE tasks SET description = 'edited' WHERE cwd IS NOT NULL");
+    db.exec('DELETE FROM tasks WHERE cwd IS NOT NULL');
+  });
+  await t.waitFor(() => assert.match(output, /"action":"rm"/u));
+  controller.abort();
+  await done;
+  assert.equal(await run(['revision']), '4');
+  const events = output.split('\0').slice(0, -1)
+    .map(line => JSON.parse(line));
+  assert.deepEqual(events.map(e => [e.revision, e.action, e.description]), [
+    [2, 'ad', 'temporary'],
+    [3, 'ed', 'edited'],
+    [4, 'rm', 'edited'],
+  ]);
+  assert.match(events[0].changed, /\+05:45$/u);
+});

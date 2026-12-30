@@ -1,4 +1,4 @@
-import {count, databasePath, get, insert, list, move, openTasks, watch, write} from '@cto.af/tasks';
+import {changes, count, databasePath, get, insert, list, move, openTasks, revision, watch, write} from '@cto.af/tasks';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
 import {fixture} from './fixture.ts';
@@ -87,14 +87,14 @@ test('search index rolls back with tasks and handles reused IDs', async () => {
   assert.equal(list(db, null, 'replacement')[0]?.id, 0);
 });
 
-test('schema starts at one and newer versions are preserved', async t => {
+test('schema starts at two and newer versions are preserved', async t => {
   const {file} = await fixture(t);
   {
     using db = await openTasks(file);
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 1);
-    db.exec('PRAGMA user_version = 2');
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 2);
+    db.exec('PRAGMA user_version = 3');
   }
-  const unsupported = /Unsupported task database schema version: 2/u;
+  const unsupported = /Unsupported task database schema version: 3/u;
   await assert.rejects(openTasks(file), unsupported);
   // A second open must still fail if the first left the version intact.
   await assert.rejects(openTasks(file), unsupported);
@@ -120,7 +120,7 @@ test('watch reports committed changes from another connection', {timeout: 3000},
   using db = await openTasks(file);
   write(db, () => insert(db, null, 'original'));
   const controller = new AbortController();
-  const changes = watch(null, {
+  const stream = watch(null, {
     file,
     poll: 5,
     signal: AbortSignal.any([controller.signal, t.signal]),
@@ -132,7 +132,7 @@ test('watch reports committed changes from another connection', {timeout: 3000},
     },
   });
   const events = [];
-  for await (const {action, task} of changes) {
+  for await (const {action, task} of stream) {
     events.push([action, task.id, task.description]);
     if (events.length === 2) {
       controller.abort();
@@ -157,4 +157,59 @@ test('UUIDs are immutable and stale snapshots cannot move tasks', async () => {
     /changed before move/u
   );
   assert.deepEqual(get(db, null, 0), current);
+});
+
+test('revisions persist snapshots, scopes and moves across connections', async t => {
+  const {file, dir} = await fixture(t);
+  using reader = await openTasks(file);
+  assert.equal(revision(reader), 0);
+  assert.throws(() => changes(reader, null, -1), /Invalid revision/u);
+  using writer = await openTasks(file);
+  write(writer, () => {
+    insert(writer, null, 'first');
+    writer.exec("UPDATE tasks SET description = 'second'");
+    writer.exec("UPDATE tasks SET description = 'second'");
+    assert.equal(revision(reader), 0);
+  });
+  const edited = get(reader, null, 0);
+  assert.equal(revision(reader), 2);
+  write(writer, () => move(writer, edited, dir));
+  const moved = get(reader, dir, 0);
+  write(writer, () => writer.exec('DELETE FROM tasks'));
+  assert.equal(revision(reader), 5);
+  using reopened = await openTasks(file);
+  const events = changes(reopened, undefined, 0);
+  const records = events.map(e => [e.revision, e.action, e.task.description]);
+  assert.deepEqual(records, [
+    [1, 'ad', 'first'],
+    [2, 'ed', 'second'],
+    [3, 'rm', 'second'],
+    [4, 'ad', 'second'],
+    [5, 'rm', 'second'],
+  ]);
+  for (const event of events) {
+    assert.equal(event.task.uuid, edited.uuid);
+    assert.match(event.changed, /\.\d{3}Z$/u);
+  }
+  assert.notEqual(events[0]?.task.version, edited.version);
+  assert.equal(events[1]?.task.version, edited.version);
+  assert.equal(events[2]?.task.version, edited.version);
+  assert.equal(events[3]?.task.version, moved.version);
+  assert.equal(events[4]?.task.version, moved.version);
+  assert.deepEqual(changes(reader, null, 1), events.slice(1, 3));
+  assert.deepEqual(changes(reader, dir, 0), events.slice(3));
+  assert.deepEqual(changes(reader, undefined, 5), []);
+});
+
+test('rolled-back writes leave no revisions or task snapshots', async () => {
+  using db = await openTasks(':memory:');
+  write(db, () => insert(db, null, 'original'));
+  assert.throws(() => write(db, () => {
+    db.exec("UPDATE tasks SET description = 'temporary'; DELETE FROM tasks");
+    insert(db, null, 'replacement');
+    throw new Error('abort');
+  }), /abort/u);
+  assert.equal(revision(db), 1);
+  assert.equal(changes(db, undefined, 0).length, 1);
+  assert.equal(get(db, null, 0).description, 'original');
 });

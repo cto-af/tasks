@@ -12,7 +12,7 @@ import {
   parseId,
   scope,
 } from './utils.js';
-import {type Task, type TaskChange, count, databasePath, get, insert, list, move, openTasks, watch, write} from './index.js';
+import {type Task, type TaskChange, count, databasePath, get, insert, list, move, openTasks, revision, watch, write} from './index.js';
 import type {Readable} from 'node:stream';
 import {edit} from './editor.js';
 import {once} from 'node:events';
@@ -29,7 +29,7 @@ export interface ProgramOptions {
   stdout?: Output;
   stderr?: Output;
 
-  /** Called after watch captures the initial task list. */
+  /** Called after watch captures the initial revision. */
   onWatchReady?(): void;
 }
 
@@ -143,12 +143,22 @@ export function createProgram(options: ProgramOptions = {}): Command {
     display(list(db, cwd, search), opts);
   }
 
-  function watchRecord({action, task}: TaskChange, opts: View): string {
+  function watchRecord(change: TaskChange, opts: View): string {
+    const {action, task} = change;
     const id = task.id.toString(36);
     const end = opts.null ? '\0' : '\n';
     if (opts.json) {
-      const created = localTime(task.created, Temporal.Now.timeZoneId());
-      return JSON.stringify({...task, id, action, created}) + end;
+      const zone = Temporal.Now.timeZoneId();
+      const created = localTime(task.created, zone);
+      const changed = localTime(change.changed, zone);
+      return JSON.stringify({
+        ...task,
+        id,
+        action,
+        created,
+        changed,
+        revision: change.revision,
+      }) + end;
     }
     const fields = [formatId(id, opts.null), action];
     if (opts.long) {
@@ -201,6 +211,13 @@ export function createProgram(options: ProgramOptions = {}): Command {
       } finally {
         stdout.off('close', stop);
       }
+    });
+
+  program.command('revision')
+    .description('Print the latest database-wide change number')
+    .action(async () => {
+      using db = await openTasks();
+      printLine(String(revision(db)));
     });
 
   program.command('which')
