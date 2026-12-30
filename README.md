@@ -137,6 +137,10 @@ continue to refer to the current task in the selected list.
 Open one `Tasks` instance and choose a list. Each mutation runs in its own
 transaction and returns the affected task. IDs in this API are numeric.
 
+Task objects are read-only snapshots, frozen at runtime. Edits and moves
+return a new snapshot and leave earlier ones unchanged. You can reorder
+result arrays without changing the tasks or their stored order.
+
 ```ts
 import {Tasks} from '@cto.af/tasks';
 

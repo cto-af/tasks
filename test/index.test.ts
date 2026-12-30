@@ -434,3 +434,50 @@ test('disposing Tasks stops in-memory watchers and invalidates views', {timeout:
   assert.equal((await idle).done, true);
   assert.throws(() => view.list());
 });
+
+test('all mutations return complete immutable snapshots', async () => {
+  using tasks = await Tasks.open({file: ':memory:', author: 'alice'});
+  const project = tasks.current;
+  const added = project.add('original');
+  assert.deepEqual(added, project.get(added.id));
+  assert.throws(() => {
+    // @ts-expect-error Task descriptions are read-only.
+    added.description = 'overwrite';
+  }, TypeError);
+  const edited = project.edit(added, 'updated');
+  assert.deepEqual(edited, project.get(added.id));
+  assert.equal(added.description, 'original');
+  const moved = project.move(edited, tasks.global);
+  assert.deepEqual(moved, tasks.global.get(moved.id));
+  assert.equal(edited.cwd, project.cwd);
+  const removed = tasks.global.remove(moved.id, moved.version);
+  assert.deepEqual(removed, moved);
+  const batch = project.addMany(['first', 'second']);
+  const deleted = project.removeMany(batch.map(task => task.id));
+  assert.deepEqual(deleted, batch);
+  assert.equal(tasks.all.count(), 0);
+  for (const task of [added, edited, moved, removed, ...batch, ...deleted]) {
+    assert.ok(Object.isFrozen(task));
+  }
+});
+
+test('queries and change streams return frozen task snapshots', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  const task = tasks.current.add('example');
+  assert.ok(Object.isFrozen(tasks.current.get(task.id)));
+  for (const results of [tasks.all.list(), tasks.current.find('example')]) {
+    assert.deepEqual(results, [task]);
+    assert.ok(Object.isFrozen(results[0]));
+  }
+  const stream = tasks.all.watch({initial: true});
+  const initial = await stream.next();
+  assert.ok(Object.isFrozen(initial.value.task));
+  await stream.return(undefined);
+  tasks.current.remove(task.id);
+  const events = tasks.all.changes();
+  assert.deepEqual(events.map(event => event.action), ['ad', 'rm']);
+  for (const event of events) {
+    assert.ok(Object.isFrozen(event.task));
+    assert.deepEqual({...event.task}, {...task});
+  }
+});

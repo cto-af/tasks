@@ -11,6 +11,7 @@ const {Database = sqlite.DatabaseSync} = sqlite as typeof sqlite & {
   Database?: typeof sqlite.DatabaseSync;
 };
 
+/** An immutable snapshot of a task at one version. */
 export interface Task {
   /** Stable identity across edits and moves. */
   readonly uuid: string;
@@ -20,10 +21,10 @@ export interface Task {
 
   /** Original creator, or null when unknown. */
   readonly author: string | null;
-  id: number;
-  cwd: string | null;
-  created: string;
-  description: string;
+  readonly id: number;
+  readonly cwd: string | null;
+  readonly created: string;
+  readonly description: string;
 }
 
 const SCHEMA_VERSION = 4;
@@ -210,7 +211,11 @@ export function list(
   const query = db.prepare(`
     SELECT tasks.* FROM ${from} ORDER BY tasks.created, tasks.rowid
   `);
-  return query.all(...params) as unknown as Task[];
+  const tasks = query.all(...params) as unknown as Task[];
+  for (const task of tasks) {
+    Object.freeze(task);
+  }
+  return tasks;
 }
 
 /**
@@ -236,7 +241,7 @@ export function get(
   if (expected !== undefined && task.version !== expected) {
     throw new Error(`Version conflict for task ${id.toString(36)}`);
   }
-  return task as unknown as Task;
+  return Object.freeze(task) as unknown as Task;
 }
 
 /**
@@ -510,7 +515,7 @@ function readBatch(
       changed,
       actor,
       action,
-      task,
+      task: Object.freeze(task),
     })) as unknown as TaskChange[];
     return {head, events};
   } finally {
