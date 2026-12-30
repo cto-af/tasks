@@ -234,10 +234,56 @@ test('Commander routes help and errors through supplied streams', async () => {
   program.outputHelp();
   assert.match(stdout.read().toString(), /Usage: t/u);
   assert.equal(stderr.read(), null);
+  program.outputHelp({error: true});
+  assert.match(stderr.read().toString(), /Usage: t/u);
   for (const command of program.commands) {
     command.exitOverride();
   }
   await assert.rejects(program.parseAsync(['ls', '--invalid'], {from: 'user'}));
   assert.match(stderr.read().toString(), /unknown option/u);
   assert.equal(stdout.read(), null);
+});
+
+test('moving within a list keeps the ID and rejects file destinations', async t => {
+  const {file} = await fixture(t);
+  await run(['add', 'first']);
+  await run(['add', 'second']);
+  await run(['rm', '0']);
+  const before = await run(['ls', '-j']);
+  assert.equal(await run(['mv', '1', '.']), '1');
+  await assert.rejects(run(['mv', '1', file]), /Expected a directory/u);
+  assert.equal(await run(['ls', '-j']), before);
+});
+
+test('an editor cannot overwrite a concurrent change', async t => {
+  const {dir, setEnv} = await fixture(t);
+  const editor = path.join(dir, 'concurrent.mjs');
+  await writeFile(editor, `
+    import {createProgram} from ${JSON.stringify(url.href)};
+    await createProgram().parseAsync(['edit', '0', 'newer'], {from: 'user'});
+  `);
+  setEnv('EDITOR');
+  setEnv('VISUAL', `"${process.execPath}" "${editor}"`);
+  await run(['add', 'original']);
+  await assert.rejects(
+    createProgram().parseAsync(['edit', '0'], {from: 'user'}),
+    /Task changed during editing/u
+  );
+  assert.equal(await run([]), '0  newer');
+});
+
+test('TTY output styles task IDs and keeps machine output plain', async t => {
+  const {setEnv} = await fixture(t);
+  setEnv('NO_COLOR');
+  setEnv('NODE_DISABLE_COLORS');
+  setEnv('FORCE_COLOR', '1');
+  const stdout = Object.assign(new PassThrough(), {isTTY: true});
+  const program = createProgram({stdout});
+  assert.equal(program.configureOutput().getOutHasColors?.(), true);
+  await program.parseAsync(['add', 'example'], {from: 'user'});
+  assert.equal(stdout.read().toString(), '\x1B[36m0\x1B[39m\n');
+  await createProgram({stdout}).parseAsync(['ls', '--ids'], {from: 'user'});
+  assert.equal(stdout.read().toString(), '0\n');
+  await createProgram({stdout}).parseAsync(['ls', '-j'], {from: 'user'});
+  assert.equal(JSON.parse(stdout.read().toString())[0].id, '0');
 });

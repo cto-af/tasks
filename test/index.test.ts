@@ -1,5 +1,6 @@
 import {databasePath, get, insert, list, openTasks, write} from '@cto.af/tasks';
 import assert from 'node:assert/strict';
+import envPaths from 'env-paths';
 import path from 'node:path';
 import {test} from 'node:test';
 
@@ -12,6 +13,9 @@ test('databasePath resolves relative paths and preserves :memory:', t => {
       process.env.T_DATABASE = previous;
     }
   });
+  delete process.env.T_DATABASE;
+  const {data} = envPaths('@cto.af');
+  assert.equal(databasePath(), path.join(data, 'tasks', 'tasks.db'));
   process.env.T_DATABASE = 'tasks.db';
   assert.equal(databasePath(), path.resolve('tasks.db'));
   process.env.T_DATABASE = ':memory:';
