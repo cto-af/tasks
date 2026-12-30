@@ -12,7 +12,7 @@ import {
   parseId,
   scope,
 } from './utils.js';
-import {type Task, type TaskChange, count, databasePath, get, insert, list, openTasks, watch, write} from './index.js';
+import {type Task, type TaskChange, count, databasePath, get, insert, list, move, openTasks, watch, write} from './index.js';
 import type {Readable} from 'node:stream';
 import {edit} from './editor.js';
 import {once} from 'node:events';
@@ -66,6 +66,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .conflicts(['global', 'directory']);
   const longOption = new Option('-l, --long', 'include timestamps and full text');
   const jsonOption = new Option('-j, --json', 'print JSON');
+  const versionOption = new Option('--if-version <version>', 'require the version from task JSON');
   const quietOption = new Option('-q, --quiet', 'suppress the allocated ID');
 
   function taskCommand(name: string): Command {
@@ -101,6 +102,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     null?: boolean;
     json?: boolean;
     quiet?: boolean;
+    ifVersion?: string;
   }
 
   function display(tasks: Task[], opts: View, single = false): void {
@@ -271,12 +273,19 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .alias('done')
     .alias('rm')
     .description('Remove tasks permanently')
+    .addOption(versionOption)
     .action(async (values: string[], opts: View) => {
       using db = await openTasks();
       const cwd = await scope(opts);
+      if (opts.ifVersion !== undefined && values.length !== 1) {
+        throw new Error('--if-version requires exactly one task ID');
+      }
       write(db, () => {
         const remove = db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?');
         for (const id of values.map(parseId)) {
+          if (opts.ifVersion !== undefined) {
+            get(db, cwd, id, opts.ifVersion);
+          }
           if (!remove.run(cwd, id).changes) {
             throw new Error(`No task ${id.toString(36)} in this list`);
           }
@@ -288,6 +297,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .description('Edit a task or open $EDITOR to create one without an ID')
     .addOption(quietOption)
     .addOption(jsonOption)
+    .addOption(versionOption)
     .action(async (
       value: string | undefined,
       text: string | undefined,
@@ -295,17 +305,20 @@ export function createProgram(options: ProgramOptions = {}): Command {
     ) => {
       const streams = {stdin, stdout, stderr};
       if (value === undefined) {
+        if (opts.ifVersion !== undefined) {
+          throw new Error('--if-version requires a task ID');
+        }
         await add(opts, await edit('', streams));
         return;
       }
       using db = await openTasks();
       const cwd = await scope(opts);
       const id = parseId(value);
-      const task = get(db, cwd, id);
+      const task = get(db, cwd, id, opts.ifVersion);
       const description = clean(text ?? await edit(task.description, streams));
       const result = db.prepare(`UPDATE tasks SET description = ?
-        WHERE cwd IS ? AND id = ? AND created = ? AND description = ?`)
-        .run(description, cwd, id, task.created, task.description);
+        WHERE uuid = ? AND version = ?`)
+        .run(description, task.uuid, task.version);
       if (!result.changes) {
         throw new Error('Task changed during editing');
       }
@@ -314,20 +327,17 @@ export function createProgram(options: ProgramOptions = {}): Command {
   taskCommand('mv <id> <dir>').description('Move to another directory and print the new ID')
     .addOption(quietOption)
     .addOption(jsonOption)
+    .addOption(versionOption)
     .action(async (value: string, dir: string, opts: View) => {
       using db = await openTasks();
       const cwd = await scope(opts);
       const target = await directory(dir);
       const id = parseId(value);
-      confirm(opts, write(db, () => {
-        const task = get(db, cwd, id);
-        if (cwd === target) {
-          return id;
-        }
-        const next = insert(db, target, task.description, task.created);
-        db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?').run(cwd, id);
-        return next;
-      }));
+      const next = write(db, () => {
+        const task = get(db, cwd, id, opts.ifVersion);
+        return move(db, task, target);
+      });
+      confirm(opts, next);
     });
 
   return program;

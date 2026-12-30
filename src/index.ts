@@ -1,3 +1,4 @@
+import * as crypto from 'node:crypto';
 import * as sqlite from 'node:sqlite';
 import {setTimeout as delay} from 'node:timers/promises';
 import envPaths from 'env-paths';
@@ -11,14 +12,20 @@ const {Database = sqlite.DatabaseSync} = sqlite as typeof sqlite & {
 };
 
 export interface Task {
+  /** Stable identity across edits and moves. */
+  readonly uuid: string;
+
+  /** Opaque token replaced on each edit or move. */
+  readonly version: string;
   id: number;
   cwd: string | null;
   created: string;
   description: string;
 }
 
-// SQLite initializes user_version to zero, including for our original schema.
-const SCHEMA_VERSION = 0;
+const SCHEMA_VERSION = 1;
+// eslint-disable-next-line n/no-unsupported-features/node-builtins -- fallback for Node 26.0
+const newUUID = crypto.randomUUIDv7 ?? crypto.randomUUID;
 
 const {data: ctoafData} = envPaths('@cto.af');
 
@@ -32,55 +39,50 @@ export function databasePath(): string {
   return file === ':memory:' ? file : path.resolve(file);
 }
 
-/**
- * Open or initialize the task database.
- *
- * @param file Database path.
- * @returns An open SQLite connection.
- * @throws If the schema version is unsupported.
- */
-export async function openTasks(
-  file = databasePath()
-): Promise<sqlite.DatabaseSync> {
-  await mkdir(path.dirname(file), {recursive: true});
-  const db = new Database(file, {timeout: 5000});
-  const version = db.prepare('PRAGMA user_version').get()?.user_version;
-  if (version !== SCHEMA_VERSION) {
-    db.close();
-    throw new Error(`Unsupported task database schema version: ${version}`);
-  }
+type DB = sqlite.DatabaseSync;
+
+function initialize(db: DB): void {
   db.exec(`
-    CREATE TABLE IF NOT EXISTS tasks (
+    CREATE TABLE tasks (
       id INTEGER NOT NULL CHECK(id >= 0),
       cwd TEXT,
       created TEXT NOT NULL,
       description TEXT NOT NULL,
+      uuid TEXT NOT NULL UNIQUE,
+      version TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
       UNIQUE(cwd, id)
     ) STRICT;
-    CREATE UNIQUE INDEX IF NOT EXISTS global_id ON tasks(id) WHERE cwd IS NULL;
+    CREATE TRIGGER tasks_identity BEFORE UPDATE OF uuid ON tasks
+    WHEN new.uuid IS NOT old.uuid BEGIN
+      SELECT RAISE(ABORT, 'Task UUID is immutable');
+    END;
+    CREATE TRIGGER tasks_version AFTER UPDATE OF description, cwd, id ON tasks
+    WHEN new.description IS NOT old.description OR new.cwd IS NOT old.cwd
+      OR new.id IS NOT old.id BEGIN
+      UPDATE tasks SET version = lower(hex(randomblob(16))) WHERE rowid = new.rowid;
+    END;
+    CREATE UNIQUE INDEX global_id ON tasks(id) WHERE cwd IS NULL;
 
-    CREATE VIRTUAL TABLE IF NOT EXISTS task_search USING fts5(
+    CREATE VIRTUAL TABLE task_search USING fts5(
       description, content='tasks', content_rowid='rowid'
     );
-    CREATE TRIGGER IF NOT EXISTS tasks_insert AFTER INSERT ON tasks BEGIN
+    CREATE TRIGGER tasks_insert AFTER INSERT ON tasks BEGIN
       INSERT INTO task_search(rowid, description)
         VALUES (new.rowid, new.description);
     END;
-    CREATE TRIGGER IF NOT EXISTS tasks_delete AFTER DELETE ON tasks BEGIN
+    CREATE TRIGGER tasks_delete AFTER DELETE ON tasks BEGIN
       INSERT INTO task_search(task_search, rowid, description)
         VALUES ('delete', old.rowid, old.description);
     END;
-    CREATE TRIGGER IF NOT EXISTS tasks_update AFTER UPDATE OF description ON tasks BEGIN
+    CREATE TRIGGER tasks_update AFTER UPDATE OF description ON tasks BEGIN
       INSERT INTO task_search(task_search, rowid, description)
         VALUES ('delete', old.rowid, old.description);
       INSERT INTO task_search(rowid, description)
         VALUES (new.rowid, new.description);
     END;
+    PRAGMA user_version = ${SCHEMA_VERSION};
   `);
-  return db;
 }
-
-type DB = Awaited<ReturnType<typeof openTasks>>;
 
 /**
  * Serialize a synchronous write transaction.
@@ -98,6 +100,38 @@ export function write<T>(db: DB, action: () => T): T {
     return result;
   } catch (error) {
     db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/**
+ * Open or initialize the task database.
+ *
+ * @param file Database path.
+ * @returns An open SQLite connection.
+ * @throws If the schema version is unsupported.
+ */
+export async function openTasks(
+  file = databasePath()
+): Promise<sqlite.DatabaseSync> {
+  await mkdir(path.dirname(file), {recursive: true});
+  const db = new Database(file, {timeout: 5000});
+  try {
+    const version = db.prepare('PRAGMA user_version');
+    if (version.get()?.user_version !== SCHEMA_VERSION) {
+      write(db, () => {
+        // Another process may have upgraded while we waited for the lock.
+        const current = version.get()?.user_version;
+        if (current === 0 && !db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table'").get()) {
+          initialize(db);
+        } else if (current !== SCHEMA_VERSION) {
+          throw new Error(`Unsupported task database schema version: ${current}`);
+        }
+      });
+    }
+    return db;
+  } catch (error) {
+    db.close();
     throw error;
   }
 }
@@ -152,15 +186,35 @@ export function list(
  * @param db Open task database.
  * @param cwd Directory or null for global tasks.
  * @param id Numeric task ID.
+ * @param expected Optional version required by the caller.
  * @returns The matching task.
- * @throws For an unknown ID.
+ * @throws For an unknown ID or stale version.
  */
-export function get(db: DB, cwd: string | null, id: number): Task {
+export function get(
+  db: DB,
+  cwd: string | null,
+  id: number,
+  expected?: string
+): Task {
   const task = db.prepare('SELECT * FROM tasks WHERE cwd IS ? AND id = ?').get(cwd, id);
   if (!task) {
     throw new Error(`No task ${id.toString(36)} in this list`);
   }
+  if (expected !== undefined && task.version !== expected) {
+    throw new Error(`Version conflict for task ${id.toString(36)}`);
+  }
   return task as unknown as Task;
+}
+
+function nextId(db: DB, cwd: string | null): number {
+  let id = 0;
+  for (const row of db.prepare('SELECT id FROM tasks WHERE cwd IS ? ORDER BY id').iterate(cwd)) {
+    if (row.id !== id) {
+      break;
+    }
+    id++;
+  }
+  return id;
 }
 
 /**
@@ -178,16 +232,33 @@ export function insert(
   description: string,
   created = Temporal.Now.instant().toString({fractionalSecondDigits: 3})
 ): number {
-  let id = 0;
-  for (const row of db.prepare('SELECT id FROM tasks WHERE cwd IS ? ORDER BY id').iterate(cwd)) {
-    if (row.id !== id) {
-      break;
-    }
-    id++;
-  }
-  db.prepare('INSERT INTO tasks (id, cwd, created, description) VALUES (?, ?, ?, ?)')
-    .run(id, cwd, created, description);
+  const id = nextId(db, cwd);
+  db.prepare('INSERT INTO tasks (id, cwd, created, description, uuid) VALUES (?, ?, ?, ?, ?)')
+    .run(id, cwd, created, description, newUUID());
   return id;
+}
+
+/**
+ * Move a task within a write transaction, preserving its UUID and timestamp.
+ *
+ * @param db Open task database.
+ * @param task Task read within this transaction.
+ * @param target Destination directory.
+ * @returns Destination ID.
+ * @throws If the task changed before the move.
+ */
+export function move(db: DB, task: Task, target: string): number {
+  if (task.cwd === target) {
+    return task.id;
+  }
+  const next = nextId(db, target);
+  const result = db.prepare(`UPDATE tasks SET cwd = ?, id = ?
+    WHERE uuid = ? AND version = ?`)
+    .run(target, next, task.uuid, task.version);
+  if (!result.changes) {
+    throw new Error('Task changed before move');
+  }
+  return next;
 }
 
 export interface WatchOptions {
@@ -210,17 +281,16 @@ export interface TaskChange {
 }
 
 /**
- * Index tasks for watch comparisons. Edits preserve creation time,
- * while a new task can reuse a deleted task's ID.
+ * Include the scope and ID so a move produces a removal and an addition.
  *
  * @param tasks Tasks visible to the watcher.
- * @returns Tasks keyed by scope, ID and creation time.
+ * @returns Tasks keyed by scope, ID and UUID.
  */
 function snapshot(tasks: Task[]): Map<string, Task> {
   const result = new Map<string, Task>();
   for (const task of tasks) {
-    const {cwd, id, created} = task;
-    result.set(JSON.stringify([cwd, id, created]), task);
+    const {cwd, id, uuid} = task;
+    result.set(JSON.stringify([cwd, id, uuid]), task);
   }
   return result;
 }

@@ -45,6 +45,27 @@ Each list reuses its lowest free base36 ID, starting at `0` and continuing
 through `9`, `a` to `z`, then `10`. Input accepts either case. IDs carry no
 priority or age information. There is no archive.
 
+## Conditional changes
+
+Task JSON from `show`, `list`, `find` and `watch` includes an immutable
+`uuid` and an opaque `version`. The UUID stays with the task across moves.
+The version changes when the description, directory or short ID changes.
+
+Use the version from the task you reviewed to guard an edit, move or
+single-task deletion. For example, in Fish with `jq` installed,
+
+```fish
+set task (t show 0 --json)
+echo "$task" | jq .
+set version (echo "$task" | jq -r .version)
+t edit 0 --if-version "$version" "Revised description"
+```
+
+If the task changed or its ID was reused, the command exits with an error
+and leaves the list unchanged. Read the task again before retrying.
+`del`, `rm`, `done` and `mv` accept the same flag. Without it, short IDs
+continue to refer to the current task in the selected list.
+
 ## Watch
 
 `t watch` skips the initial list and reports changes in the

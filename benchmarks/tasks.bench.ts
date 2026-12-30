@@ -3,6 +3,7 @@ import {after} from 'node:bench';
 import assert from 'node:assert/strict';
 import {measure} from '@cto.af/bench';
 import path from 'node:path';
+import {randomUUID} from 'node:crypto';
 
 const dense = path.resolve('dense');
 const gap = path.resolve('gap');
@@ -12,14 +13,14 @@ for (const size of [10, 1000]) {
   after(() => db.close());
 
   // Seed equal-sized lists without measuring setup or repeated ID scans.
-  const seed = db.prepare('INSERT INTO tasks (cwd, id, created, description) VALUES (?, ?, ?, ?)');
+  const seed = db.prepare('INSERT INTO tasks (cwd, id, created, description, uuid) VALUES (?, ?, ?, ?, ?)');
   write(db, () => {
     for (let id = 0; id < size; id++) {
       const created = Temporal.Instant.fromEpochMilliseconds(id).toString({
         fractionalSecondDigits: 3,
       });
       for (const cwd of [dense, gap, null]) {
-        seed.run(cwd, cwd === gap && id > 0 ? id + 1 : id, created, `Task ${id}`);
+        seed.run(cwd, cwd === gap && id > 0 ? id + 1 : id, created, `Task ${id}`, randomUUID());
       }
     }
   });

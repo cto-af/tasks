@@ -31,8 +31,16 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
 
 ## Storage invariants
 
-- Schema version 0 uses SQLite's default `PRAGMA user_version`. For future
-  migrations, update it in the same transaction as the schema changes.
+- Keep one synthetic database per schema version in `test/fixtures/<version>.db`.
+  Preserve old fixtures and use temporary copies for tests that write to them.
+- When migration code is added, test upgrading a temporary copy of each
+  supported older fixture to the current schema. Verify `PRAGMA user_version`,
+  task identities and contents, SQLite integrity, and FTS5 search results.
+- Schema version 1 uses `PRAGMA user_version`. Until the first release,
+  keep upgrades out of the application. Back up and update the user's
+  database separately when the schema changes.
+- UUIDs survive edits and moves. Use the opaque `version` from a task's
+  JSON with `--if-version` when acting on a previously observed task.
 
 - Use `node:sqlite` Database with the DatabaseSync fallback for earlier
   Node 26 releases. Keep the shared namespace used by sibling project

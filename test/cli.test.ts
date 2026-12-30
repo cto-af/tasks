@@ -430,3 +430,40 @@ test('watch stops when the output stream closes', {timeout: 2000}, async t => {
   assert.equal(stdout.destroyed, true);
   await createProgram({stdout}).parseAsync(['watch'], {from: 'user'});
 });
+
+test('guarded mutations preserve identity and reject stale versions', async t => {
+  const {dir} = await fixture(t);
+  await run(['add', 'original']);
+  const first = JSON.parse(await run(['show', '0', '-j']));
+  const guard = ['--if-version', first.version];
+  await run(['edit', '0', 'updated', ...guard]);
+  const [edited] = JSON.parse(await run(['find', 'updated', '-j']));
+  assert.equal(edited.uuid, first.uuid);
+  assert.notEqual(edited.version, first.version);
+  await assert.rejects(run(['edit', '0', 'lost', ...guard]), /Version conflict/u);
+  await assert.rejects(run(['mv', '0', dir, ...guard]), /Version conflict/u);
+  await assert.rejects(run(['rm', '0', ...guard]), /Version conflict/u);
+  await run(['add', '-C', dir, 'occupied']);
+  await run(['mv', '0', dir, '--if-version', edited.version]);
+  const moved = JSON.parse(await run(['show', '-C', dir, '1', '-j']));
+  assert.equal(moved.uuid, first.uuid);
+  assert.notEqual(moved.version, edited.version);
+  assert.equal(moved.description, 'updated');
+  await run(['done', '-C', dir, '1', '--if-version', moved.version]);
+  assert.equal(await run(['count', '-C', dir]), '1');
+});
+
+test('reused IDs reject prior versions even for identical descriptions', async t => {
+  await fixture(t);
+  await run(['add', '-g', 'same']);
+  const first = JSON.parse(await run(['show', '-g', '0', '-j']));
+  const guard = ['--if-version', first.version];
+  await run(['del', '-g', '0', ...guard]);
+  await run(['add', '-g', 'same']);
+  const [next] = JSON.parse(await run(['ls', '-gj']));
+  assert.notEqual(next.uuid, first.uuid);
+  await assert.rejects(run(['rm', '-g', '0', ...guard]), /Version conflict/u);
+  await assert.rejects(run(['edit', '-g', ...guard]), /requires a task ID/u);
+  await assert.rejects(run(['del', '-g', '0', '1', ...guard]), /exactly one/u);
+  assert.equal(await run(['count', '-g']), '1');
+});

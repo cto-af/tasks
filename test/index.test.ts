@@ -1,4 +1,4 @@
-import {count, databasePath, get, insert, list, openTasks, watch, write} from '@cto.af/tasks';
+import {count, databasePath, get, insert, list, move, openTasks, watch, write} from '@cto.af/tasks';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
 import {fixture} from './fixture.ts';
@@ -63,7 +63,7 @@ test('duplicate global IDs roll back the entire write', async () => {
   using db = await openTasks(':memory:');
   assert.throws(() => write(db, () => {
     insert(db, null, 'global');
-    db.exec('INSERT INTO tasks SELECT * FROM tasks');
+    db.exec("INSERT INTO tasks (id, cwd, description, created, uuid) SELECT id, cwd, description, created, 'different' FROM tasks");
   }), /UNIQUE constraint failed/u);
   assert.deepEqual(list(db, undefined), []);
   assert.equal(write(db, () => insert(db, null, 'retry')), 0);
@@ -87,14 +87,14 @@ test('search index rolls back with tasks and handles reused IDs', async () => {
   assert.equal(list(db, null, 'replacement')[0]?.id, 0);
 });
 
-test('schema starts at zero and newer versions are preserved', async t => {
+test('schema starts at one and newer versions are preserved', async t => {
   const {file} = await fixture(t);
   {
     using db = await openTasks(file);
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 0);
-    db.exec('PRAGMA user_version = 1');
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 1);
+    db.exec('PRAGMA user_version = 2');
   }
-  const unsupported = /Unsupported task database schema version: 1/u;
+  const unsupported = /Unsupported task database schema version: 2/u;
   await assert.rejects(openTasks(file), unsupported);
   // A second open must still fail if the first left the version intact.
   await assert.rejects(openTasks(file), unsupported);
@@ -139,4 +139,22 @@ test('watch reports committed changes from another connection', {timeout: 3000},
     }
   }
   assert.deepEqual(events, [['rm', 0, 'original'], ['ad', 0, 'replacement']]);
+});
+
+test('UUIDs are immutable and stale snapshots cannot move tasks', async () => {
+  using db = await openTasks(':memory:');
+  write(db, () => insert(db, null, 'initial'));
+  const original = get(db, null, 0);
+  assert.match(original.uuid, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u);
+  assert.throws(() => db.exec("UPDATE tasks SET uuid = 'changed'"), /immutable/u);
+  db.exec("UPDATE tasks SET description = 'edited'");
+  db.exec("UPDATE tasks SET description = 'initial'");
+  const current = get(db, null, 0);
+  assert.equal(current.uuid, original.uuid);
+  assert.notEqual(current.version, original.version);
+  assert.throws(
+    () => write(db, () => move(db, original, process.cwd())),
+    /changed before move/u
+  );
+  assert.deepEqual(get(db, null, 0), current);
 });
