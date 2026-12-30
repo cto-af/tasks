@@ -30,13 +30,22 @@ function __cto_tasks_complete
     end
 end
 
+function __cto_tasks_command
+    set -l tokens (commandline -opc)
+    set -l cmd $tokens[2]
+    if not set -q tokens[2]; or string match -q -- '-*' "$cmd"
+        set cmd list
+    end
+    contains -- "$cmd" $argv
+end
+
 complete -c t -f -a '(__cto_tasks_complete)'
-complete -c t -s C -l directory -x -a '(__fish_complete_directories)' -d 'Select a directory'
-complete -c t -s g -l global -d 'Use the global list'
-complete -c t -s j -l json -d 'Print JSON'
-complete -c t -s q -l quiet -d 'Suppress confirmation output'
-complete -c t -s a -l all -d 'Include all lists'
-complete -c t -s l -l long -d 'Show timestamps and full descriptions'
+complete -c t -n '__cto_tasks_command list ls find watch count show add edit del done rm mv' -s C -l directory -x -a '(__fish_complete_directories)' -d 'Select a directory'
+complete -c t -n '__cto_tasks_command list ls find watch count show add edit del done rm mv' -s g -l global -d 'Use the global list'
+complete -c t -n '__cto_tasks_command list ls find watch show add edit mv which' -s j -l json -d 'Print JSON'
+complete -c t -n '__cto_tasks_command add edit mv' -s q -l quiet -d 'Suppress confirmation output'
+complete -c t -n '__cto_tasks_command list ls find count watch' -s a -l all -d 'Include all lists'
+complete -c t -n '__cto_tasks_command list ls find watch' -s l -l long -d 'Show timestamps and full descriptions'
 complete -c t -s h -l help -d 'Show help'
-complete -c t -n '__fish_seen_subcommand_from list ls' -l ids -d 'Print IDs only'
-complete -c t -n '__fish_seen_subcommand_from watch' -s 0 -l null -d 'Terminate records with NUL'
+complete -c t -n '__cto_tasks_command list ls' -l ids -d 'Print IDs only'
+complete -c t -n '__cto_tasks_command watch' -s 0 -l null -d 'Terminate records with NUL'

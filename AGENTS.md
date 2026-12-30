@@ -16,10 +16,9 @@ Node.js 26+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) and
 
 ## CLI contracts
 
-- Define shared short flags on the base command. Commander parses clusters
-  together, so splitting flags across commands can break `ls -lg` even when
-  `ls -gl` works. Use `cmd.optsWithGlobals()` in actions and `preAction` to
-  restrict flags to applicable commands. Test both orders and `ls -aj`.
+- Register options on the commands that use them. `taskCommand()` adds
+  scope flags. Keep clustered flags like `ls -lg`, `ls -gl` and `watch -j0`
+  on the same Commander command. Put flags after explicit command names.
 - `t` defaults to `list` (`ls`). Scope is the exact working directory.
   `-C` selects another directory, `-g` the user's global list, and `-a`
   all lists including global. These options are mutually exclusive.

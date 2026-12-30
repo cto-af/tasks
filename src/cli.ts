@@ -1,17 +1,26 @@
 #!/usr/bin/env node
 import {Command, Option} from 'commander';
-import type {Readable, Writable} from 'node:stream';
+import {
+  type Output,
+  type ScopeOptions,
+  clean,
+  directory,
+  hasColors,
+  label,
+  localTime,
+  parseId,
+  scope,
+  snapshot,
+} from './utils.js';
 import {type Task, count, databasePath, get, insert, list, openTasks, write} from './index.js';
-import {readFile, realpath, stat} from 'node:fs/promises';
+import type {Readable} from 'node:stream';
 import {setTimeout as delay} from 'node:timers/promises';
 import {edit} from './editor.js';
-import {homedir} from 'node:os';
 import {once} from 'node:events';
 import path from 'node:path';
+import {readFile} from 'node:fs/promises';
 import {text as readText} from 'node:stream/consumers';
 import {styleText} from 'node:util';
-
-type Output = Writable & {isTTY?: boolean; columns?: number};
 
 export interface ProgramOptions {
   /** Cancel a running watch command. */
@@ -42,10 +51,6 @@ export function createProgram(options: ProgramOptions = {}): Command {
     stdout.write(`${line}\n`);
   }
 
-  function hasColors(stream: Output): boolean {
-    return Boolean(stream.isTTY && styleText('bold', 't', {stream}) !== 't');
-  }
-
   const program = new Command().name('t')
     .configureOutput({
       writeOut: str => stdout.write(str),
@@ -56,59 +61,19 @@ export function createProgram(options: ProgramOptions = {}): Command {
       getErrHasColors: () => hasColors(stderr),
     })
     .description('Manage directory and global task lists')
-    .addOption(new Option('-g, --global', 'use the global list').conflicts('directory'))
-    .option('-C, --directory <path>', 'select another directory')
-    .option('-q, --quiet', 'suppress confirmation output')
-    .option('-j, --json', 'print JSON')
-    .addOption(new Option('-a, --all', 'all lists (list, find, count, watch)')
-      .conflicts(['global', 'directory']))
-    .option('-l, --long', 'include timestamps (list, find, watch)')
-    .option('-0, --null', 'terminate watch records with a NUL byte')
-    .configureHelp({showGlobalOptions: true, sortOptions: true})
-    .hook('preAction', (_, cmd) => {
-      const {all, long, null: nul} = cmd.optsWithGlobals();
-      if (nul && cmd.name() !== 'watch') {
-        cmd.error('--null requires watch');
-      }
-      if (all && !['list', 'find', 'count', 'watch'].includes(cmd.name())) {
-        cmd.error('--all requires list, find, count or watch');
-      }
-      if (long && !['list', 'find', 'watch'].includes(cmd.name())) {
-        cmd.error('--long requires list, find or watch');
-      }
-    });
+    .configureHelp({sortOptions: true});
 
-  async function directory(dir: string): Promise<string> {
-    if (!(await stat(dir)).isDirectory()) {
-      throw new Error(`Expected a directory: ${dir}`);
-    }
-    return realpath(dir);
-  }
+  const allOption = new Option('-a, --all', 'include all lists')
+    .conflicts(['global', 'directory']);
+  const longOption = new Option('-l, --long', 'include timestamps and full text');
+  const jsonOption = new Option('-j, --json', 'print JSON');
+  const quietOption = new Option('-q, --quiet', 'suppress the allocated ID');
 
-  async function scope(opts: View): Promise<string | null> {
-    if (opts.global) {
-      return null;
-    }
-    return opts.directory ? directory(opts.directory) : process.cwd();
-  }
-
-  function parseId(value: string): number {
-    const id = Number.parseInt(value, 36);
-    if (!/^[a-z0-9]+$/iu.test(value) || !Number.isSafeInteger(id)) {
-      throw new Error(`Invalid task ID: ${value}`);
-    }
-    return id;
-  }
-
-  function clean(text: string): string {
-    if (!text.trim()) {
-      throw new Error('Empty task description');
-    }
-    let end = text.length;
-    while (end && /[\r\n]/u.test(text.charAt(end - 1))) {
-      end--;
-    }
-    return text.slice(0, end);
+  function taskCommand(name: string): Command {
+    return program.command(name, {isDefault: name === 'list'})
+      .addOption(new Option('-g, --global', 'use the global list')
+        .conflicts('directory'))
+      .option('-C, --directory <path>', 'select another directory');
   }
 
   function style(
@@ -130,29 +95,13 @@ export function createProgram(options: ProgramOptions = {}): Command {
     }
   }
 
-  function label(cwd: string | null): string {
-    const home = homedir();
-    if (!cwd) {
-      return '[global]';
-    }
-    return cwd === home || cwd.startsWith(home + path.sep) ? `~${cwd.slice(home.length)}` : cwd;
-  }
-
-  interface View {
+  interface View extends ScopeOptions {
     all?: boolean;
     long?: boolean;
     ids?: boolean;
     null?: boolean;
     json?: boolean;
     quiet?: boolean;
-    global?: boolean;
-    directory?: string;
-  }
-
-  function localTime(created: string, zone: string): string {
-    return Temporal.Instant.from(created)
-      .toZonedDateTimeISO(zone)
-      .toString({timeZoneName: 'never', fractionalSecondDigits: 0});
   }
 
   function display(tasks: Task[], opts: View, single = false): void {
@@ -211,22 +160,16 @@ export function createProgram(options: ProgramOptions = {}): Command {
     return fields.join('  ') + end;
   }
 
-  program.command('watch').description('Print task additions, edits and removals')
-    .action(async (_, cmd: Command) => {
-      const opts = cmd.optsWithGlobals<View>();
+  taskCommand('watch')
+    .description('Print task additions, edits and removals')
+    .addOption(allOption)
+    .addOption(longOption)
+    .addOption(jsonOption)
+    .option('-0, --null', 'terminate records with a NUL byte')
+    .action(async (opts: View) => {
       const cwd = opts.all ? undefined : await scope(opts);
       using db = await openTasks();
       const version = db.prepare('PRAGMA data_version');
-      // An edit retains the creation time. Deleted IDs can be reused.
-      function snapshot(): Map<string, Task> {
-        const tasks = new Map<string, Task>();
-        for (const task of list(db, cwd)) {
-          const {cwd: dir, id, created} = task;
-          tasks.set(JSON.stringify([dir, id, created]), task);
-        }
-        return tasks;
-      }
-
       const {signal} = options;
       async function emit(action: Action, task: Task): Promise<void> {
         if (!stdout.write(watchRecord(action, task, opts))) {
@@ -235,7 +178,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       }
 
       let previous = version.get()?.data_version;
-      let seen = snapshot();
+      let seen = snapshot(list(db, cwd));
       options.onWatchReady?.();
       try {
         while (!signal?.aborted && !stdout.destroyed) {
@@ -245,7 +188,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
             continue;
           }
           previous = current;
-          const next = snapshot();
+          const next = snapshot(list(db, cwd));
           // Report a removal before any new task reusing the same ID.
           for (const [key, old] of seen) {
             const task = next.get(key);
@@ -269,10 +212,12 @@ export function createProgram(options: ProgramOptions = {}): Command {
       }
     });
 
-  program.command('which').description('Print the SQLite database path')
-    .action((_, cmd: Command) => {
+  program.command('which')
+    .description('Print the SQLite database path')
+    .addOption(jsonOption)
+    .action((opts: View) => {
       const file = databasePath();
-      printLine(cmd.optsWithGlobals().json ? JSON.stringify(file) : file);
+      printLine(opts.json ? JSON.stringify(file) : file);
     });
 
   program.command('completions')
@@ -286,28 +231,34 @@ export function createProgram(options: ProgramOptions = {}): Command {
       stdout.write(await readFile(file));
     });
 
-  program.command('list', {isDefault: true}).alias('ls')
+  taskCommand('list').alias('ls')
     .description('List oldest first')
     .option('--ids', 'print IDs only')
-    .action((_, cmd: Command) => query(cmd.optsWithGlobals()));
+    .addOption(allOption)
+    .addOption(longOption)
+    .addOption(jsonOption)
+    .action((opts: View) => query(opts));
 
-  program.command('find <query>')
+  taskCommand('find <query>')
     .description('Search descriptions with SQLite FTS5')
-    .action(async (text: string, _, cmd: Command) => {
-      await query(cmd.optsWithGlobals(), text);
+    .addOption(allOption)
+    .addOption(longOption)
+    .addOption(jsonOption)
+    .action(async (text: string, opts: View) => {
+      await query(opts, text);
     });
 
-  program.command('count').description('Count tasks')
-    .action(async (_, cmd: Command) => {
-      const opts = cmd.optsWithGlobals<View>();
+  taskCommand('count').description('Count tasks')
+    .addOption(allOption)
+    .action(async (opts: View) => {
       using db = await openTasks();
       const cwd = opts.all ? undefined : await scope(opts);
       printLine(String(count(db, cwd)));
     });
 
-  program.command('show <id>').description('Show a full task')
-    .action(async (value: string, _, cmd: Command) => {
-      const opts = cmd.optsWithGlobals<View>();
+  taskCommand('show <id>').description('Show a full task')
+    .addOption(jsonOption)
+    .action(async (value: string, opts: View) => {
       using db = await openTasks();
       const task = get(db, await scope(opts), parseId(value));
       display([task], {...opts, all: true, long: true}, true);
@@ -320,18 +271,18 @@ export function createProgram(options: ProgramOptions = {}): Command {
     confirm(opts, write(db, () => insert(db, cwd, description)));
   }
 
-  program.command('add [description]').description('Add a task from an argument or stdin')
-    .action(async (text: string | undefined, _, cmd: Command) => {
-      const opts = cmd.optsWithGlobals<View>();
+  taskCommand('add [description]').description('Add a task from an argument or stdin')
+    .addOption(quietOption)
+    .addOption(jsonOption)
+    .action(async (text: string | undefined, opts: View) => {
       await add(opts, text ?? await readText(stdin));
     });
 
-  program.command('del <ids...>')
+  taskCommand('del <ids...>')
     .alias('done')
     .alias('rm')
     .description('Remove tasks permanently')
-    .action(async (values: string[], _, cmd: Command) => {
-      const opts = cmd.optsWithGlobals<View>();
+    .action(async (values: string[], opts: View) => {
       using db = await openTasks();
       const cwd = await scope(opts);
       write(db, () => {
@@ -344,15 +295,15 @@ export function createProgram(options: ProgramOptions = {}): Command {
       });
     });
 
-  program.command('edit [id] [description]')
+  taskCommand('edit [id] [description]')
     .description('Edit a task or open $EDITOR to create one without an ID')
+    .addOption(quietOption)
+    .addOption(jsonOption)
     .action(async (
       value: string | undefined,
       text: string | undefined,
-      _,
-      cmd: Command
+      opts: View
     ) => {
-      const opts = cmd.optsWithGlobals<View>();
       const streams = {stdin, stdout, stderr};
       if (value === undefined) {
         await add(opts, await edit('', streams));
@@ -371,9 +322,10 @@ export function createProgram(options: ProgramOptions = {}): Command {
       }
     });
 
-  program.command('mv <id> <dir>').description('Move to another directory and print the new ID')
-    .action(async (value: string, dir: string, _, cmd: Command) => {
-      const opts = cmd.optsWithGlobals<View>();
+  taskCommand('mv <id> <dir>').description('Move to another directory and print the new ID')
+    .addOption(quietOption)
+    .addOption(jsonOption)
+    .action(async (value: string, dir: string, opts: View) => {
       using db = await openTasks();
       const cwd = await scope(opts);
       const target = await directory(dir);

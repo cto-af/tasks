@@ -29,12 +29,26 @@ async function run(args: string[], input = ''): Promise<string> {
   return output.replace(/\n$/u, '');
 }
 
+test('command options are limited to commands that use them', async () => {
+  assert.deepEqual(createProgram().options, []);
+  for (const args of [
+    ['which', '-g'],
+    ['completions', '-C', '.'],
+    ['count', '-j'],
+    ['show', '-l', '0'],
+    ['find', '-q', 'task'],
+    ['rm', '-j', '0'],
+  ]) {
+    await assert.rejects(run(args), /unknown option/u);
+  }
+});
+
 test('each list allocates independent IDs and reuses gaps', async t => {
   const {dir} = await fixture(t);
   assert.equal(await run(['add', 'first']), ' 0');
   assert.equal(await run(['add', 'second']), ' 1');
   assert.equal(await run(['add', '-g', 'global']), ' 0');
-  assert.equal(await run(['-C', dir, 'add', 'other']), ' 0');
+  assert.equal(await run(['add', '-C', dir, 'other']), ' 0');
   await assert.rejects(run(['del', '0', '9']), /No task 9/u);
   assert.equal(await run(['count']), '2');
   await run(['done', '0']);
@@ -46,11 +60,11 @@ test('each list allocates independent IDs and reuses gaps', async t => {
   assert.equal(await run(['ls', '-lg']), long);
   assert.equal(await run(['ls', '-gl']), long);
   assert.equal(await run(['find', '-lg', 'global']), long);
-  assert.equal(await run(['-lg', 'ls']), long);
-  await assert.rejects(run(['del', '-a', '0']), /--all requires/u);
-  await assert.rejects(run(['add', '-l', 'invalid']), /--long requires/u);
+  assert.equal(await run(['-lg']), long);
+  await assert.rejects(run(['del', '-a', '0']), /unknown option/u);
+  await assert.rejects(run(['add', '-l', 'invalid']), /unknown option/u);
   await assert.rejects(run(['ls', '-ag']), /cannot be used/u);
-  await assert.rejects(run(['-C', dir, 'ls', '-lg']), /cannot be used/u);
+  await assert.rejects(run(['ls', '-C', dir, '-lg']), /cannot be used/u);
   assert.equal(await run(['list', '-C', dir]), ' 0  other');
   assert.equal(await run(['count', '--all']), '4');
   assert.match(await run(['ls', '-a']), /\[global\] {2}global/u);
@@ -100,7 +114,7 @@ test('base36 IDs accept uppercase input and reuse lowercase IDs', async t => {
       insert(db, null, String(i));
     }
   });
-  assert.equal(await run(['-g', 'add', 'next']), '10');
+  assert.equal(await run(['add', '-g', 'next']), '10');
   const rows = (await run(['ls', '-g'])).split('\n');
   assert.equal(rows[35], ' z  35');
   assert.equal(rows[36], '10  next');
@@ -168,8 +182,8 @@ test('which resolves the database path without creating it', async t => {
   const {dir, file, setEnv} = await fixture(t);
   assert.equal(await run(['which']), file);
   setEnv('T_DATABASE', path.relative(process.cwd(), file));
-  assert.equal(await run(['which', '-C', dir]), file);
-  assert.equal(JSON.parse(await run(['which', '-gj'])), file);
+  assert.equal(await run(['which']), file);
+  assert.equal(JSON.parse(await run(['which', '-j'])), file);
   assert.deepEqual(await readdir(dir), []);
   setEnv('T_DATABASE', ':memory:');
   assert.equal(await run(['which']), ':memory:');
@@ -323,7 +337,7 @@ test('watch streams task changes only in the requested scope', {timeout: 5000}, 
     return {output: () => output, done};
   }
 
-  await assert.rejects(run(['ls', '-0']), /--null requires watch/u);
+  await assert.rejects(run(['ls', '--null']), /unknown option/u);
   const local = await start([]);
   const global = await start(['-0gl']);
   const all = await start(['--all', '-0']);

@@ -87,6 +87,10 @@ the same scope and oldest-first order as `t ls`. See the
 
 ## Scope and output
 
+Put options after the command name, as in `t add -g "Renew passport"`.
+With no command, options apply to `list`, so `t -lg` works like `t ls -lg`.
+Use `t <command> --help` to see its options.
+
 Text output right-aligns IDs in a field at least two characters wide.
 JSON and `--ids` return unpadded IDs.
 
@@ -100,8 +104,9 @@ Terminal output highlights IDs and scopes and dims timestamps. Set
 - `-l, --long` shows creation times and full descriptions for list, find and watch.
   The compact view marks multiline tasks with an ellipsis.
 - `-j, --json` prints full task objects for list, find and show. Global
-  tasks have a null `cwd`. Add and move print a JSON string ID.
-- `-q, --quiet` suppresses the ID from add and move.
+  tasks have a null `cwd`. Watch prints one object per change. Which prints
+  a JSON path. Add, move and edit without an ID print a JSON string ID.
+- `-q, --quiet` suppresses the ID from add, move and edit without an ID.
 - `t ls --ids` prints one ID per line.
 
 SQLite stores creation times in UTC. Output uses ISO 8601 with the local
