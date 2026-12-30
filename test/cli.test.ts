@@ -155,7 +155,7 @@ test('editor saves only on success and removes temporary files', async t => {
   const {dir, setEnv} = await fixture(t);
   const editor = path.join(dir, 'editor.cjs');
   await writeFile(editor, `
-    require('node:fs/promises').writeFile(process.argv[2], 'edited')
+    require('node:fs/promises').writeFile(process.argv[2], process.env.EDIT_TEXT ?? 'edited')
       .then(() => { process.exitCode = Number(process.env.EXIT_CODE); });
   `);
   setEnv('EDITOR', `"${process.execPath}" "${editor}"`);
@@ -163,13 +163,22 @@ test('editor saves only on success and removes temporary files', async t => {
   setEnv('TEMP', dir);
   await run(['add', 'original']);
   const before = await readdir(dir);
+  setEnv('EDIT_TEXT', 'edited');
   setEnv('EXIT_CODE', '1');
+  await assert.rejects(run(['edit']), /Editor failed/u);
   await assert.rejects(run(['edit', '0']), /Editor failed/u);
   assert.equal(await run([]), '0  original');
   assert.deepEqual(await readdir(dir), before);
   setEnv('EXIT_CODE', '0');
   await run(['edit', '0']);
   assert.equal(await run([]), '0  edited');
+  setEnv('EDIT_TEXT', '  ');
+  await assert.rejects(run(['edit']), /Empty task description/u);
+  setEnv('EDIT_TEXT', 'new task\n');
+  assert.equal(await run(['edit']), '1');
+  assert.equal(await run([]), '0  edited\n1  new task');
+  assert.equal(await run(['edit', '-gj']), '"0"');
+  assert.equal(await run(['ls', '-g']), '0  new task');
   assert.deepEqual(await readdir(dir), before);
 });
 

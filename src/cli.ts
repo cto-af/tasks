@@ -242,13 +242,17 @@ export function createProgram(options: ProgramOptions = {}): Command {
       display([task], {...opts, all: true, long: true}, true);
     });
 
+  async function add(opts: View, text: string): Promise<void> {
+    const description = clean(text);
+    const cwd = await scope(opts);
+    using db = await openTasks();
+    confirm(opts, write(db, () => insert(db, cwd, description)));
+  }
+
   program.command('add [description]').description('Add a task from an argument or stdin')
     .action(async (text: string | undefined, _, cmd: Command) => {
       const opts = cmd.optsWithGlobals<View>();
-      const description = clean(text ?? await readText(stdin));
-      using db = await openTasks();
-      const cwd = await scope(opts);
-      confirm(opts, write(db, () => insert(db, cwd, description)));
+      await add(opts, text ?? await readText(stdin));
     });
 
   program.command('del <ids...>').alias('done')
@@ -267,14 +271,19 @@ export function createProgram(options: ProgramOptions = {}): Command {
       });
     });
 
-  program.command('edit <id> [description]').description('Replace text or open $EDITOR')
+  program.command('edit [id] [description]')
+    .description('Edit a task or open $EDITOR to create one without an ID')
     .action(async (
-      value: string,
+      value: string | undefined,
       text: string | undefined,
       _,
       cmd: Command
     ) => {
       const opts = cmd.optsWithGlobals<View>();
+      if (value === undefined) {
+        await add(opts, await edit(''));
+        return;
+      }
       using db = await openTasks();
       const cwd = await scope(opts);
       const id = parseId(value);

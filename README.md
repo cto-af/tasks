@@ -26,6 +26,7 @@ t done 0
 | `t`, `t ls`, `t list` | Show the current directory's tasks, oldest first. |
 | `t add [description]` | Print the new ID. Omit the description to read stdin until EOF. |
 | `t show <id>` | Show the full text, creation time and directory. |
+| `t edit` | Open a blank editor to create a task and print its new ID. |
 | `t edit <id> [description]` | Replace the text or open `$EDITOR` (fallbacks are `$VISUAL` and `vi`). |
 | `t del <id>...`, `t done <id>...` | Permanently remove tasks. If any ID is missing, keep them all. |
 | `t find <text>` | Search full descriptions, ignoring case. |
