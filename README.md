@@ -110,10 +110,13 @@ clear history while keeping current tasks.
 Zsh or Fish using `$SHELL`. Start a new shell to load completions.
 
 It installs the skill in `~/.agents/skills/tasks`, asking before creating
-`~/.agents`. Use `--yes` to create it without prompting. If `~/.claude`
-exists, it gets an independent copy of `SKILL.md` in `~/.claude/skills/tasks`
-even if you skip `~/.agents`. Only the shared installation includes
-`agents/openai.yaml`.
+`~/.agents`. Use `--yes` to create it without prompting. Codex, Gemini CLI,
+GitHub Copilot CLI and OpenCode automatically discover this shared skill.
+
+If `~/.claude` exists, Claude Code gets an independent copy of `SKILL.md`
+in `~/.claude/skills/tasks` even if you skip `~/.agents`. Only the shared
+installation includes `agents/openai.yaml`. OpenCode prefers the shared
+copy when both are installed.
 
 Run `t install` again after upgrading. It preserves locally edited skill
 files and reports their paths.
