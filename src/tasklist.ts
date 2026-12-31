@@ -1,7 +1,12 @@
 import {Query, connectionFor} from './query.js';
-import type {Task, TaskRef, VersionOptions} from './index.js';
+import type {Task, TaskRef} from './task.js';
 import {TaskNotFoundError, TaskScopeError, VersionConflictError} from './errors.js';
 import {assertOpen, checkOptions, clean, insert, nextId, taskFromRow, write} from './storage.js';
+
+export interface VersionOptions {
+  /** Require this version before reading or mutating a task. */
+  ifVersion?: string;
+}
 
 function parseId(value: string): number {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9]+$/u.test(value)) {

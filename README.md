@@ -79,7 +79,7 @@ priority or age information. Deleted tasks remain in the change log.
 
 ## Batch creation
 
-```fish
+```bash
 echo '["Review the parser", "Update tests"]' | t add --batch -j
 t add --batch -g '[{"description":"Renew passport"}]'
 ```
@@ -100,7 +100,7 @@ The writer defaults to `$USER`. Set `T_AUTHOR` for a session or use
 `--author <name>` on a single mutation to override both variables.
 These are self-reported names. Unknown identities appear as JSON `null`.
 
-```fish
+```bash
 t add -j "Review the release notes"
 t edit -j --author CODEX 0 "Review the updated release notes"
 T_AUTHOR=CODEX t done -j 0
@@ -118,12 +118,12 @@ Task JSON from `show`, `list`, `find`, `changes` and `watch` includes an immutab
 The version changes when the description, directory or short ID changes.
 
 Use the version from the task you reviewed to guard an edit, move or
-single-task deletion. For example, in Fish with `jq` installed,
+single-task deletion. This Bash example uses `jq` to extract the version.
 
-```fish
-set task (t show 0 --json)
-echo "$task" | jq .
-set task_version (echo "$task" | jq -r .version)
+```bash
+task=$(t show 0 --json)
+jq . <<< "$task"
+task_version=$(jq -r .version <<< "$task")
 t edit 0 --if-version "$task_version" "Revised description"
 ```
 
@@ -339,11 +339,11 @@ separated by two spaces. `-0` (`--null`) replaces the final newline with
 a NUL byte. Use `-j` for one JSON object per change, including
 `action`, `cwd`, `revision` and the change timestamp `changed`.
 
-```fish
+```bash
 t watch -gl
-t watch --all -0 | while read -z task
+t watch --all -0 | while IFS= read -r -d '' task; do
     printf '%s\n' "$task"
-end
+done
 ```
 
 Use `t watch --timeout 10000` to watch for ten seconds and exit successfully.
@@ -359,9 +359,9 @@ destination list.
 
 `t find` matches whole words, ignoring case and diacritics. Use a trailing
 `*` for prefixes. For example, `parse` alone no longer matches `parser`.
-Quote the query for Fish so the shell passes it as one argument.
+Quote the query in Bash so the shell passes it as one argument.
 
-```fish
+```bash
 t find 'par*'
 t find 'parser AND regression'
 t find -g '"release notes"'
@@ -412,11 +412,7 @@ For Bash or Zsh, add this to your startup file (after `compinit` in Zsh).
 source <(t completions)
 ```
 
-For Fish, add this to `~/.config/fish/config.fish`.
-
-```fish
-t completions | source
-```
+For Fish, add `t completions | source` to `~/.config/fish/config.fish`.
 
 ## Development
 

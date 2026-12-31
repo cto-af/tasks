@@ -1,9 +1,11 @@
 # @cto.af/tasks
 
 Node.js 26.1.0+, TypeScript ESM, pnpm. Edit `src/cli.ts` (Commander) for the CLI,
-`src/index.ts` for `Tasks`, pruning and public types, and `src/tasklist.ts`
+`src/index.ts` for `Tasks`, pruning and public exports, and `src/tasklist.ts`
 for single-list operations. `src/storage.ts` owns SQLite connection
-setup, schema and shared helpers.
+setup, schema and shared helpers. Keep `Task` and `TaskRef` in `src/task.ts`.
+Define other types alongside their implementations and re-export public
+types from `src/index.ts`.
 `src/query.ts` defines `TaskQuery` and `Query`. `TaskList` inherits its read
 methods from `Query`, which also backs `tasks.all`.
 Use the scoped methods in tests and benchmarks.

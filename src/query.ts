@@ -1,7 +1,62 @@
-import type {ChangesOptions, ListOptions, Task, TaskChange, TaskChanges, TaskSnapshot, WatchOptions} from './index.js';
 import {type DB, assertOpen, checkOptions, revision, taskFromRow} from './storage.js';
 import {ExpiredRevisionError} from './errors.js';
+import type {Task} from './task.js';
 import timers from 'node:timers/promises';
+
+export interface ListOptions {
+  /** SQLite FTS5 expression matching descriptions. */
+  search?: string;
+}
+
+export interface ChangesOptions {
+  /** Exclusive revision cursor. Omit to read all retained history. */
+  since?: number;
+}
+
+/** Start with current tasks, replay after a cursor, or follow new changes. */
+export type WatchOptions = {
+  /** Polling interval in milliseconds (1–2147483647). Defaults to 500. */
+  poll?: number;
+
+  /** Abort to stop watching. */
+  signal?: AbortSignal;
+
+  /** Called once after capturing the cursor, before yielding changes. */
+  onReady?(): void;
+} & ({
+  /** Emit current tasks as additions before following changes. */
+  initial: true;
+  since?: never;
+} | {
+  initial?: false;
+
+  /** Replay changes after this exclusive revision before following new ones. */
+  since?: number;
+});
+
+export interface TaskChange {
+  /** Identity responsible for this change, or null when unknown. */
+  actor: string | null;
+  revision: number;
+  changed: string;
+  action: 'ad' | 'rm' | 'ed';
+  task: Task;
+}
+
+/** A scoped batch and the database-wide cursor read in the same transaction. */
+export interface TaskChanges {
+  /** Matching changes in revision order. */
+  readonly changes: TaskChange[];
+
+  /** Resume from this revision even when the batch is empty. */
+  readonly revision: number;
+}
+
+/** A scoped task list and the database-wide cursor for resuming from it. */
+export interface TaskSnapshot {
+  readonly tasks: Task[];
+  readonly revision: number;
+}
 
 /** Read-only operations shared by individual lists and the combined view. */
 export interface TaskQuery {

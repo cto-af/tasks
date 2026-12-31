@@ -1,56 +1,23 @@
 import {Connection, Query, type TaskQuery} from './query.js';
-import {type DB, assertOpen, checkOptions, openTaskDatabase, revision, write} from './storage.js';
+import {type DB, type TasksOptions, assertOpen, checkOptions, openTaskDatabase, revision, write} from './storage.js';
 import {realpath, stat} from 'node:fs/promises';
+import type {Task} from './task.js';
 import {TaskList} from './tasklist.js';
 import path from 'node:path';
 
-export {TaskList, type TaskQuery};
+export {TaskList, type TaskQuery, type TasksOptions};
+export type {Task, TaskRef} from './task.js';
+export type {VersionOptions} from './tasklist.js';
+export type {
+  ChangesOptions,
+  ListOptions,
+  TaskChange,
+  TaskChanges,
+  TaskSnapshot,
+  WatchOptions,
+} from './query.js';
 export {databasePath} from './storage.js';
 export * from './errors.js';
-
-/** An immutable snapshot of a task at one version. */
-export interface Task {
-  /** Stable identity across edits and moves. */
-  readonly uuid: string;
-
-  /** Opaque token replaced on each edit or move. */
-  readonly version: string;
-
-  /** Original creator, or null when unknown. */
-  readonly author: string | null;
-
-  /** Lowercase base36 ID, unique within the current list. */
-  readonly id: string;
-  readonly cwd: string | null;
-  readonly created: string;
-  readonly description: string;
-}
-
-/** A base36 ID, or a reviewed task carrying its own concurrency guard. */
-export type TaskRef = string | Pick<Task, 'cwd' | 'id' | 'uuid' | 'version'>;
-
-export interface TasksOptions {
-  /** SQLite filename. Defaults to databasePath(). */
-  file?: string;
-
-  /** Writer for this connection. Defaults to T_AUTHOR or USER. */
-  author?: string;
-}
-
-export interface ListOptions {
-  /** SQLite FTS5 expression matching descriptions. */
-  search?: string;
-}
-
-export interface VersionOptions {
-  /** Require this version before reading or mutating a task. */
-  ifVersion?: string;
-}
-
-export interface ChangesOptions {
-  /** Exclusive revision cursor. Omit to read all retained history. */
-  since?: number;
-}
 
 export interface PruneOptions {
   /** Retention in 24-hour periods. Defaults to 30. Zero removes all history. */
@@ -58,51 +25,6 @@ export interface PruneOptions {
 
   /** Only count eligible records. Defaults to false. */
   dryRun?: boolean;
-}
-
-/** Start with current tasks, replay after a cursor, or follow new changes. */
-export type WatchOptions = {
-  /** Polling interval in milliseconds (1–2147483647). Defaults to 500. */
-  poll?: number;
-
-  /** Abort to stop watching. */
-  signal?: AbortSignal;
-
-  /** Called once after capturing the cursor, before yielding changes. */
-  onReady?(): void;
-} & ({
-  /** Emit current tasks as additions before following changes. */
-  initial: true;
-  since?: never;
-} | {
-  initial?: false;
-
-  /** Replay changes after this exclusive revision before following new ones. */
-  since?: number;
-});
-
-export interface TaskChange {
-  /** Identity responsible for this change, or null when unknown. */
-  actor: string | null;
-  revision: number;
-  changed: string;
-  action: 'ad' | 'rm' | 'ed';
-  task: Task;
-}
-
-/** A scoped batch and the database-wide cursor read in the same transaction. */
-export interface TaskChanges {
-  /** Matching changes in revision order. */
-  readonly changes: TaskChange[];
-
-  /** Resume from this revision even when the batch is empty. */
-  readonly revision: number;
-}
-
-/** A scoped task list and the database-wide cursor for resuming from it. */
-export interface TaskSnapshot {
-  readonly tasks: Task[];
-  readonly revision: number;
 }
 
 /** Own a single connection shared by all scoped views and watchers. */

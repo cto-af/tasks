@@ -1,6 +1,6 @@
 import * as sqlite from 'node:sqlite';
-import type {Task, TasksOptions} from './index.js';
 import {TasksClosedError, UnsupportedSchemaError} from './errors.js';
+import type {Task} from './task.js';
 import envPaths from 'env-paths';
 import {mkdir} from 'node:fs/promises';
 import path from 'node:path';
@@ -186,6 +186,14 @@ export function write<T>(db: DB, action: () => T): T {
     db.exec('ROLLBACK');
     throw error;
   }
+}
+
+export interface TasksOptions {
+  /** SQLite filename. Defaults to databasePath(). */
+  file?: string;
+
+  /** Writer for this connection. Defaults to T_AUTHOR or USER. */
+  author?: string;
 }
 
 /**
