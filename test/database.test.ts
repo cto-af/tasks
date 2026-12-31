@@ -180,13 +180,6 @@ test('writer identity is connection-local and authors are immutable', async t =>
   assert.deepEqual(first.global.changes({since: 0}).changes.map(e => e.actor), ['alice', 'bob']);
 });
 
-test('watch propagates polling errors from invalid JavaScript options', async () => {
-  using tasks = await Tasks.open({file: ':memory:'});
-  // @ts-expect-error Invalid JavaScript input rejects the polling timer.
-  const stream = tasks.global.watch({poll: Symbol('invalid')});
-  await assert.rejects(stream.next(), TypeError);
-});
-
 test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
   using tasks = await Tasks.open({file, author: 'alice'});

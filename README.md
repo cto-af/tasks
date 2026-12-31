@@ -213,6 +213,17 @@ a concurrent write.
 
 `view.watch({since})` replays the same records and continues with live changes.
 
+Use `watch({initial: true})` to emit current tasks before following changes,
+or `watch({since})` to replay history. Without either option, watching starts
+at the database revision captured on first iteration. The optional
+`onReady()` callback runs once after that initial read and before the first
+event, even when there are no matches. Pass an `AbortSignal` as `signal`
+to stop watching.
+
+`watch()` validates options immediately. It rejects `initial: true` together
+with `since`. The `poll` interval must be an integer from 1 through
+2,147,483,647 milliseconds and defaults to 500.
+
 Use `view.snapshot()` to load a list and its database-wide revision in
 one read transaction. The returned `TaskSnapshot` includes a valid cursor
 even for an empty list. Pass that revision to `changes` or `watch` to

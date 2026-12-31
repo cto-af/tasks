@@ -240,8 +240,9 @@ export function createProgram(options: ProgramOptions = {}): Command {
       try {
         const stream = view.watch({
           poll: opts.poll,
-          initial: opts.initial ?? false,
-          ...(opts.since === undefined ? {} : {since: opts.since}),
+          ...(opts.since === undefined ?
+            {initial: opts.initial ?? false} :
+            {since: opts.since}),
           signal,
           onReady: () => options.onWatchReady?.(),
         });

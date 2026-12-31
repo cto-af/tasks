@@ -5,6 +5,7 @@ import envPaths from 'env-paths';
 import {fixture} from './fixture.ts';
 import path from 'node:path';
 import {test} from 'node:test';
+import timers from 'node:timers/promises';
 
 test('only scoped views expose task operations', async () => {
   const api = await import('@cto.af/tasks');
@@ -75,11 +76,46 @@ test('watch reports committed changes from another connection', {timeout: 3000},
   assert.deepEqual(events, [['rm', '0', 'original'], ['ad', '0', 'replacement']]);
 });
 
+test('watch validates options before iteration', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  const view = tasks.all;
+  // @ts-expect-error Initial state and replay are mutually exclusive.
+  assert.throws(() => view.watch({initial: true, since: 0}), TypeError);
+  // @ts-expect-error JavaScript callers may supply a nonboolean flag.
+  assert.throws(() => view.watch({initial: 'true'}), TypeError);
+  // @ts-expect-error Revisions must be numbers.
+  assert.throws(() => view.watch({since: '0'}), TypeError);
+  // @ts-expect-error Poll intervals must be numbers.
+  assert.throws(() => view.watch({poll: '1'}), TypeError);
+  // @ts-expect-error A non-callable callback is invalid.
+  assert.throws(() => view.watch({onReady: false}), TypeError);
+  // @ts-expect-error Even falsey values must be AbortSignals.
+  assert.throws(() => view.watch({signal: null}), TypeError);
+  for (const poll of [0, -1, 1.5, NaN, Infinity, 2147483648]) {
+    assert.throws(() => view.watch({poll}), RangeError);
+  }
+  for (const since of [-1, 0.5, NaN, Infinity, 2 ** 53]) {
+    assert.throws(() => view.watch({since}), RangeError);
+  }
+  for (const poll of [1, 2147483647]) {
+    await view.watch({initial: false, since: 0, poll}).return(undefined);
+  }
+});
+
+test('watch signals readiness once and propagates polling failures', async t => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  const ready = t.mock.fn();
+  const failure = new Error('timer failed');
+  t.mock.method(timers, 'setTimeout', () => Promise.reject(failure));
+  const stream = tasks.current.watch({onReady: ready});
+  assert.equal(ready.mock.callCount(), 0);
+  await assert.rejects(stream.next(), failure);
+  assert.equal(ready.mock.callCount(), 1);
+});
+
 test('watch follows writes during snapshot and replay without gaps', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
   using tasks = await Tasks.open({file});
-  const invalid = tasks.global.watch({initial: true, since: 0});
-  await assert.rejects(invalid.next(), TypeError);
   for (const initial of [true, false]) {
     const start = tasks.revision();
     const options = initial ? {initial} : {since: start};

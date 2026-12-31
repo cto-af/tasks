@@ -60,19 +60,26 @@ export interface PruneOptions {
   dryRun?: boolean;
 }
 
-export interface WatchOptions extends ChangesOptions {
-  /** Emit current tasks as additions before following changes. */
-  initial?: boolean;
-
-  /** Milliseconds between checks. Defaults to 500. */
+/** Start with current tasks, replay after a cursor, or follow new changes. */
+export type WatchOptions = {
+  /** Polling interval in milliseconds (1–2147483647). Defaults to 500. */
   poll?: number;
 
   /** Abort to stop watching. */
   signal?: AbortSignal;
 
-  /** Called once the initial revision is captured. */
+  /** Called once after capturing the cursor, before yielding changes. */
   onReady?(): void;
-}
+} & ({
+  /** Emit current tasks as additions before following changes. */
+  initial: true;
+  since?: never;
+} | {
+  initial?: false;
+
+  /** Replay changes after this exclusive revision before following new ones. */
+  since?: number;
+});
 
 export interface TaskChange {
   /** Identity responsible for this change, or null when unknown. */

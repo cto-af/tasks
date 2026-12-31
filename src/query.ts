@@ -1,7 +1,7 @@
 import type {ChangesOptions, ListOptions, Task, TaskChange, TaskChanges, TaskSnapshot, WatchOptions} from './index.js';
 import {type DB, assertOpen, checkOptions, revision, taskFromRow} from './storage.js';
 import {ExpiredRevisionError} from './errors.js';
-import {setTimeout as delay} from 'node:timers/promises';
+import timers from 'node:timers/promises';
 
 /** Read-only operations shared by individual lists and the combined view. */
 export interface TaskQuery {
@@ -22,6 +22,17 @@ export interface TaskQuery {
 
   /** Replay or snapshot tasks and follow changes until stopped. */
   watch(options?: WatchOptions): AsyncGenerator<TaskChange>;
+}
+
+function checkRevision(since?: number): void {
+  if (since !== undefined) {
+    if (typeof since !== 'number') {
+      throw new TypeError('Expected a numeric revision');
+    }
+    if (!Number.isSafeInteger(since) || since < 0) {
+      throw new RangeError('Invalid revision');
+    }
+  }
 }
 
 // Pin the database snapshot with the revision read. A savepoint also works
@@ -112,7 +123,9 @@ export class Query implements TaskQuery {
    */
   public changes(options: ChangesOptions = {}): TaskChanges {
     checkOptions(options, ['since'], arguments.length > 1);
-    return this.#readBatch(options);
+    const {since} = options;
+    checkRevision(since);
+    return this.#readBatch(since);
   }
 
   /**
@@ -120,6 +133,7 @@ export class Query implements TaskQuery {
    *
    * @param options Replay, polling and cancellation settings.
    * @returns A stream of changes for this list.
+   * @throws If the watch options are invalid.
    */
   public watch(options: WatchOptions = {}): AsyncGenerator<TaskChange> {
     checkOptions(
@@ -128,10 +142,27 @@ export class Query implements TaskQuery {
       arguments.length > 1
     );
     assertOpen(this.#db);
-    const signal = options.signal ?
-      AbortSignal.any([this.#closed, options.signal]) :
-      this.#closed;
-    return this.#watch(options, signal);
+    const {initial = false, since, poll = 500, signal, onReady} = options;
+    if (typeof initial !== 'boolean') {
+      throw new TypeError('Expected a boolean initial option');
+    }
+    if (initial && since !== undefined) {
+      throw new TypeError('Cannot combine initial and since');
+    }
+    checkRevision(since);
+    if (typeof poll !== 'number') {
+      throw new TypeError('Expected a numeric poll interval');
+    }
+    if (!Number.isInteger(poll) || poll < 1 || poll > 2147483647) {
+      throw new RangeError('Expected poll to be 1 to 2147483647 milliseconds');
+    }
+    if (onReady !== undefined && typeof onReady !== 'function') {
+      throw new TypeError('Expected onReady to be a function');
+    }
+    const stop = signal === undefined ?
+      this.#closed :
+      AbortSignal.any([this.#closed, signal]);
+    return this.#watch({initial, since, poll, signal: stop, onReady});
   }
 
   #list(search?: string): Task[] {
@@ -154,19 +185,19 @@ export class Query implements TaskQuery {
     return query.all(...params).map(taskFromRow);
   }
 
-  async *#watch(
-    options: WatchOptions,
-    signal: AbortSignal
-  ): AsyncGenerator<TaskChange> {
+  async *#watch(options: {
+    initial: boolean;
+    since: number | undefined;
+    poll: number;
+    signal: AbortSignal;
+    onReady: WatchOptions['onReady'];
+  }): AsyncGenerator<TaskChange> {
+    const {initial, since, poll, signal, onReady} = options;
     if (signal.aborted) {
       return;
     }
-    const {initial, since, poll = 500, onReady} = options;
-    if (initial && since !== undefined) {
-      throw new TypeError('Cannot combine initial and since');
-    }
     let batch = initial || since !== undefined ?
-      this.#readBatch(options, initial) :
+      this.#readBatch(since, initial) :
       {revision: revision(this.#db), changes: []};
     let cursor = since ?? batch.revision;
     onReady?.();
@@ -180,7 +211,7 @@ export class Query implements TaskQuery {
         yield change;
       }
       try {
-        await delay(poll, undefined, {signal});
+        await timers.setTimeout(poll, undefined, {signal});
       } catch (error) {
         if (signal.aborted) {
           return;
@@ -188,19 +219,16 @@ export class Query implements TaskQuery {
         throw error;
       }
       // Materialize each batch before yielding so slow readers hold no lock.
-      batch = this.#readBatch({since: cursor});
+      batch = this.#readBatch(cursor);
     }
   }
 
   #readBatch(
-    {since}: ChangesOptions,
+    since: number | undefined,
     initial = false
   ): TaskChanges {
     const db = this.#db;
     const cwd = this.#cwd;
-    if (since !== undefined && (!Number.isSafeInteger(since) || since < 0)) {
-      throw new RangeError('Invalid revision');
-    }
     return withRevision(db, head => {
       if (since !== undefined) {
         const minimum = db.prepare(
