@@ -52,12 +52,12 @@ t done 0
 | Command | Behavior |
 | --- | --- |
 | `t`, `t ls`, `t list` | Show the current directory's tasks, oldest first. |
-| `t add [description]` | Print the new ID. Omit the description to read stdin until EOF. |
+| `t add [description]`, `t a [description]` | Print the new ID. Omit the description to read stdin until EOF. |
 | `t add --batch [json]` | Create tasks together from a JSON array or stdin. |
 | `t show <id>` | Show the full text, creation time, author and directory. |
 | `t edit` | Open a blank editor to create a task and print its new ID. |
 | `t edit <id> [description]` | Replace the text or open `$EDITOR` (fallbacks are `$VISUAL` and `vi`). |
-| `t del <id>...`, `t done <id>...`, `t rm <id>...` | Remove tasks from the active list. If any ID is missing, keep them all. |
+| `t del <id>...`, `t done <id>...`, `t rm <id>...`, `t d <id>...` | Remove tasks from the active list. If any ID is missing, keep them all. |
 | `t find <query>` | Search descriptions with SQLite FTS5. |
 | `t changes [--since <revision>]` | Print recorded changes after a revision and exit. |
 | `t watch` | Print additions, edits and removals. Stop with Ctrl-C. |
@@ -129,7 +129,7 @@ t edit 0 --if-version "$task_version" "Revised description"
 
 If the task changed or its ID was reused, the command exits with an error
 and leaves the list unchanged. Read the task again before retrying.
-`del`, `rm`, `done` and `mv` accept the same flag. Without it, short IDs
+`del`, `rm`, `d`, `done` and `mv` accept the same flag. Without it, short IDs
 continue to refer to the current task in the selected list.
 
 ## TypeScript API

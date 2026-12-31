@@ -13,8 +13,8 @@ _tasks_complete() {
   done
   local choices
   case "$command" in
-    '') choices='add ls list show find count edit del done rm mv changes watch prune revision which completions' ;;
-    show|edit|del|done|rm|mv) choices=$(t ls --ids "${scope[@]}") ;;
+    '') choices='add a ls list show find count edit del done rm d mv changes watch prune revision which completions' ;;
+    show|edit|del|done|rm|d|mv) choices=$(t ls --ids "${scope[@]}") ;;
     *) return ;;
   esac
   COMPREPLY=( $(compgen -W "$choices" -- "$current") )

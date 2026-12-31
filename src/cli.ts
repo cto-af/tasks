@@ -353,7 +353,9 @@ export function createProgram(options: ProgramOptions = {}): Command {
     confirm(opts, created, true);
   }
 
-  taskCommand('add [description]').description('Add a task from an argument or stdin')
+  taskCommand('add [description]')
+    .alias('a')
+    .description('Add a task from an argument or stdin')
     .option('--batch', 'add a JSON array of tasks atomically')
     .addOption(authorOption)
     .addOption(quietOption)
@@ -365,7 +367,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
   taskCommand('del <ids...>')
     .alias('done')
     .alias('rm')
-    .description('Remove tasks')
+    .alias('d')
+    .description('Remove tasks (also rm or d)')
     .addOption(authorOption)
     .addOption(jsonOption)
     .addOption(versionOption)

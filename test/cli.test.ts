@@ -76,6 +76,15 @@ test('each list allocates independent IDs and reuses gaps', async t => {
   assert.equal(await run([]), '');
 });
 
+test('a and d support scoped stdin and guarded deletion', async t => {
+  await fixture(t);
+  const task = JSON.parse(await run(['a', '-gj'], 'from stdin'));
+  assert.equal(task.description, 'from stdin');
+  const deleted = await run(['d', '-gj', task.id, '--if-version', task.version]);
+  assert.deepEqual(JSON.parse(deleted), task);
+  assert.equal(await run(['count', '-g']), '0');
+});
+
 test('rm deletes multiple tasks atomically in the selected list', async t => {
   await fixture(t);
   await run(['add', 'local']);

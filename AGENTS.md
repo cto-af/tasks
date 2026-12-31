@@ -31,7 +31,7 @@ Keep connections private to `Tasks`. The installed `t` runs generated `lib/cli.j
 - `t` defaults to `list` (`ls`). Scope is the exact working directory.
   `-C` selects another directory, `-g` the user's global list, and `-a`
   all lists including global. These options are mutually exclusive.
-- `add` without an argument reads stdin to EOF. Preserve embedded newlines,
+- `add` (alias `a`) without an argument reads stdin to EOF. Preserve embedded newlines,
   strip trailing line breaks and reject blank text. Add and move print the
   allocated ID by default. Keep stdout scriptable.
 - `add --batch` validates the entire JSON array before one write transaction.
@@ -75,7 +75,8 @@ Keep connections private to `Tasks`. The installed `t` runs generated `lib/cli.j
 - Allocate the lowest unused integer from zero per scope. Accept base36
   strings case-insensitively and emit lowercase throughout the public API.
   Keep task IDs numeric only in storage and allocation. IDs convey neither age nor priority.
-  `del`, `done`, and `rm` free IDs immediately. Removed text remains until pruned.
+  `del`, `done`, `rm`, and `d` free IDs immediately. Removed text remains until
+  pruned.
 - `task_search` is an external-content FTS5 index keyed by SQLite rowid.
   Keep the insert, update and delete triggers in sync with schema changes.
   `find` accepts FTS5 expressions and preserves chronological order.
