@@ -1,6 +1,6 @@
 import * as sqlite from 'node:sqlite';
 import type {Task, TasksOptions} from './index.js';
-import {UnsupportedSchemaError} from './errors.js';
+import {TasksClosedError, UnsupportedSchemaError} from './errors.js';
 import envPaths from 'env-paths';
 import {mkdir} from 'node:fs/promises';
 import path from 'node:path';
@@ -26,6 +26,18 @@ export function databasePath(): string {
 }
 
 export type DB = sqlite.DatabaseSync;
+
+/**
+ * Reject use of a closed connection before entering SQLite.
+ *
+ * @param db Task database.
+ * @throws TasksClosedError if the owner has closed the connection.
+ */
+export function assertOpen(db: DB): void {
+  if (!db.isOpen) {
+    throw new TasksClosedError();
+  }
+}
 
 /**
  * Normalize the numeric ID before freezing a fresh SQLite row.
@@ -164,6 +176,7 @@ export function checkOptions<T extends object>(
  * @throws If the transaction fails.
  */
 export function write<T>(db: DB, action: () => T): T {
+  assertOpen(db);
   db.exec('BEGIN IMMEDIATE');
   try {
     const result = action();
@@ -220,6 +233,7 @@ export async function openTaskDatabase(
  * @returns The last revision, or zero for an empty history.
  */
 export function revision(db: DB): number {
+  assertOpen(db);
   // AUTOINCREMENT keeps the high-water mark even after a full prune.
   return db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'task_changes'")
     .get()?.seq as number ?? 0;
@@ -234,7 +248,7 @@ export function revision(db: DB): number {
  */
 export function clean(text: string): string {
   if (!text.trim()) {
-    throw new Error('Empty task description');
+    throw new TypeError('Empty task description');
   }
   let end = text.length;
   while (end && /[\r\n]/u.test(text.charAt(end - 1))) {

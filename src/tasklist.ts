@@ -1,6 +1,6 @@
-import {type DB, checkOptions, clean, insert, nextId, taskFromRow, write} from './storage.js';
+import {type DB, assertOpen, checkOptions, clean, insert, nextId, taskFromRow, write} from './storage.js';
 import type {Task, TaskRef, VersionOptions} from './index.js';
-import {TaskNotFoundError, VersionConflictError} from './errors.js';
+import {TaskNotFoundError, TaskScopeError, VersionConflictError} from './errors.js';
 import {Query} from './query.js';
 
 function parseId(value: string): number {
@@ -50,6 +50,7 @@ export class TaskList extends Query {
    */
   public get(id: string, options: VersionOptions = {}): Task {
     checkOptions(options, ['ifVersion'], arguments.length > 2);
+    assertOpen(this.#db);
     return this.#getByNumber(parseId(id), options);
   }
 
@@ -164,7 +165,7 @@ export class TaskList extends Query {
   ): Task {
     checkOptions(options, ['ifVersion'], arguments.length > 3);
     if (!(#db in target) || target.#db !== this.#db) {
-      throw new Error('Destination belongs to a different Tasks instance');
+      throw new TaskScopeError('Destination belongs to a different Tasks instance');
     }
     const db = this.#db;
     return write(db, () => {
@@ -213,7 +214,7 @@ export class TaskList extends Query {
       return {id, task: this.#getByNumber(id, options)};
     }
     if (ref.cwd !== cwd) {
-      throw new Error('Task belongs to a different list');
+      throw new TaskScopeError('Task belongs to a different list');
     }
     const id = parseId(ref.id);
     const row = db.prepare('SELECT * FROM tasks WHERE cwd IS ? AND id = ?').get(cwd, id);

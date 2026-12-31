@@ -1,4 +1,4 @@
-import {type DB, checkOptions, openTaskDatabase, revision, write} from './storage.js';
+import {type DB, assertOpen, checkOptions, openTaskDatabase, revision, write} from './storage.js';
 import {Query, type TaskQuery} from './query.js';
 import {TaskList, createList} from './tasklist.js';
 import {realpath, stat} from 'node:fs/promises';
@@ -114,18 +114,21 @@ export class Tasks implements Disposable {
 
   /** Tasks in the working directory captured at open time. */
   public get current(): TaskList {
+    assertOpen(this.#db);
     this.#current ??= this.#list(this.#cwd);
     return this.#current;
   }
 
   /** The global task list. */
   public get global(): TaskList {
+    assertOpen(this.#db);
     this.#global ??= this.#list(null);
     return this.#global;
   }
 
   /** Read-only view across all lists. */
   public get all(): TaskQuery {
+    assertOpen(this.#db);
     this.#all ??= new Query(this.#db, undefined, this.#closed.signal);
     return this.#all;
   }
@@ -150,11 +153,14 @@ export class Tasks implements Disposable {
    * @throws If the path is missing or is not a directory.
    */
   public async directory(dir: string): Promise<TaskList> {
+    assertOpen(this.#db);
     const target = path.resolve(this.#cwd, dir);
     if (!(await stat(target)).isDirectory()) {
-      throw new Error(`Expected a directory: ${dir}`);
+      throw new TypeError(`Expected a directory: ${dir}`);
     }
-    return this.#list(await realpath(target));
+    const cwd = await realpath(target);
+    assertOpen(this.#db);
+    return this.#list(cwd);
   }
 
   /**
@@ -165,6 +171,7 @@ export class Tasks implements Disposable {
    * @throws If the stored scope is neither null nor an absolute path.
    */
   public listFor(task: Task): TaskList {
+    assertOpen(this.#db);
     const {cwd} = task;
     if (cwd === null) {
       return this.global;

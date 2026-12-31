@@ -682,7 +682,11 @@ test('prune previews all scopes and rejects expired cursors', {timeout: 3000}, a
   assert.equal(await run(['changes', '-a']), ' 0  ad  current');
   assert.equal(await run(['changes', '--since', '1']), ' 0  ad  current');
   for (const command of ['changes', 'watch']) {
-    await assert.rejects(run([command, '--since', '0']), /expired \(minimum 1\). Resync with t watch --initial/u);
+    const args = [path.resolve('lib/cli.js'), command, '--since', '0'];
+    const result = spawnSync(process.execPath, args, {encoding: 'utf8'});
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /expired \(minimum 1\). Resync with t watch --initial/u);
   }
   assert.equal(await run(['watch', '-g', '--initial', '--timeout', '100']), ' 0  ad  old');
   assert.equal(await run(['count', '-a']), '2');

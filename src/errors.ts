@@ -1,8 +1,18 @@
-/** Base class for task lookup, concurrency, schema and history errors. */
+/** Base class for task and connection errors. */
 export class TaskError extends Error {
   public constructor(message: string) {
     super(message);
     this.name = new.target.name;
+  }
+}
+
+/** A snapshot or move destination belongs to a different scope. */
+export class TaskScopeError extends TaskError {}
+
+/** The owning Tasks instance has already been closed. */
+export class TasksClosedError extends TaskError {
+  public constructor() {
+    super('Tasks connection is closed');
   }
 }
 
@@ -58,7 +68,7 @@ export class ExpiredRevisionError extends TaskError {
   public readonly minimum: number;
 
   public constructor(since: number, minimum: number) {
-    super(`Revision ${since} expired (minimum ${minimum}). Resync with t watch --initial.`);
+    super(`Revision ${since} expired (minimum ${minimum}).`);
     this.since = since;
     this.minimum = minimum;
   }

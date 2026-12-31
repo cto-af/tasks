@@ -1,5 +1,5 @@
 import type {ChangesOptions, ListOptions, Task, TaskChange, TaskChanges, TaskSnapshot, WatchOptions} from './index.js';
-import {type DB, checkOptions, revision, taskFromRow} from './storage.js';
+import {type DB, assertOpen, checkOptions, revision, taskFromRow} from './storage.js';
 import {ExpiredRevisionError} from './errors.js';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -27,6 +27,7 @@ export interface TaskQuery {
 // Pin the database snapshot with the revision read. A savepoint also works
 // inside a caller's existing transaction without committing it.
 function withRevision<T>(db: DB, read: (head: number) => T): T {
+  assertOpen(db);
   db.exec('SAVEPOINT task_read');
   try {
     return read(revision(db));
@@ -60,6 +61,7 @@ export class Query implements TaskQuery {
   public count(): number {
     const db = this.#db;
     const cwd = this.#cwd;
+    assertOpen(db);
     const sql = 'SELECT COUNT(*) AS total FROM tasks';
     const row = cwd === undefined ?
       db.prepare(sql).get() :
@@ -125,6 +127,7 @@ export class Query implements TaskQuery {
       ['initial', 'since', 'poll', 'signal', 'onReady'],
       arguments.length > 1
     );
+    assertOpen(this.#db);
     const signal = options.signal ?
       AbortSignal.any([this.#closed, options.signal]) :
       this.#closed;
@@ -134,6 +137,7 @@ export class Query implements TaskQuery {
   #list(search?: string): Task[] {
     const db = this.#db;
     const cwd = this.#cwd;
+    assertOpen(db);
     const params: (string | null)[] = [];
     let from = 'tasks';
     if (search !== undefined) {
@@ -154,9 +158,12 @@ export class Query implements TaskQuery {
     options: WatchOptions,
     signal: AbortSignal
   ): AsyncGenerator<TaskChange> {
+    if (signal.aborted) {
+      return;
+    }
     const {initial, since, poll = 500, onReady} = options;
     if (initial && since !== undefined) {
-      throw new Error('Cannot combine initial and since');
+      throw new TypeError('Cannot combine initial and since');
     }
     let batch = initial || since !== undefined ?
       this.#readBatch(options, initial) :

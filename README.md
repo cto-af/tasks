@@ -240,14 +240,24 @@ Ending a stream leaves the connection available for other operations.
 ### Handling errors
 
 Import the following errors from `@cto.af/tasks` and use `instanceof` to
-distinguish them. All four extend `TaskError`.
+distinguish them. All extend `TaskError`.
 
 | Error | Details |
 | --- | --- |
 | `TaskNotFoundError` | No task occupies `id` in `cwd`. |
+| `TaskScopeError` | A snapshot belongs to another list or a move destination belongs to another connection. |
+| `TasksClosedError` | The owner has closed the connection. Open a new `Tasks` instance to resume work. |
 | `VersionConflictError` | For `id` in `cwd`, compare `expected` with `actual`. The latter is null if the reviewed task disappeared. |
 | `UnsupportedSchemaError` | The database schema version is `actual`. The library supports `supported`. |
 | `ExpiredRevisionError` | The requested `since` cursor predates the `minimum` retained cursor. |
+
+Invalid arguments such as empty descriptions or incompatible watch options
+raise `TypeError`. Numeric values outside the supported range raise
+`RangeError`. Calling `close()` repeatedly is safe. Active watchers finish
+when the connection closes.
+
+After `ExpiredRevisionError`, replace local state with `view.snapshot()`
+and resume from its `revision`.
 
 On a conflict, read the task again and check its UUID and description
 before deciding whether to retry. A different task can reuse the same ID.

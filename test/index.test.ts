@@ -1,4 +1,4 @@
-import {ExpiredRevisionError, TaskError, TaskList, TaskNotFoundError, Tasks, UnsupportedSchemaError, VersionConflictError, databasePath} from '@cto.af/tasks';
+import {ExpiredRevisionError, TaskError, TaskList, TaskNotFoundError, TaskScopeError, Tasks, TasksClosedError, UnsupportedSchemaError, VersionConflictError, databasePath} from '@cto.af/tasks';
 import {mkdir, rmdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
@@ -13,7 +13,9 @@ test('only scoped views expose task operations', async () => {
     'TaskError',
     'TaskList',
     'TaskNotFoundError',
+    'TaskScopeError',
     'Tasks',
+    'TasksClosedError',
     'UnsupportedSchemaError',
     'VersionConflictError',
     'databasePath',
@@ -76,7 +78,8 @@ test('watch reports committed changes from another connection', {timeout: 3000},
 test('watch follows writes during snapshot and replay without gaps', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
   using tasks = await Tasks.open({file});
-  await assert.rejects(tasks.global.watch({initial: true, since: 0}).next(), /Cannot combine/u);
+  const invalid = tasks.global.watch({initial: true, since: 0});
+  await assert.rejects(invalid.next(), TypeError);
   for (const initial of [true, false]) {
     const start = tasks.revision();
     const options = initial ? {initial} : {since: start};
@@ -156,7 +159,7 @@ test('public mutations commit independently and protect reviewed snapshots', asy
 
 test('public batch operations preserve order and roll back as a unit', async () => {
   using tasks = await Tasks.open({file: ':memory:'});
-  assert.throws(() => tasks.global.addMany(['first', ' ']), /Empty task/u);
+  assert.throws(() => tasks.global.addMany(['first', ' ']), TypeError);
   assert.equal(tasks.revision(), 0);
   const added = tasks.global.addMany(['first', 'second']);
   assert.throws(() => tasks.global.removeMany(['0', '0']), /No task 0/u);
@@ -205,9 +208,12 @@ test('Tasks shares one connection across scoped and read-only views', async t =>
   // @ts-expect-error The combined view must not expose mutations.
   assert.equal(tasks.all.add, undefined);
   assert.deepEqual(tasks.all.find('global'), [global]);
-  assert.throws(() => other.edit(local, 'wrong scope'), /different list/u);
+  assert.throws(() => other.edit(local, 'wrong scope'), TaskScopeError);
   using separate = await Tasks.open({file: ':memory:'});
-  assert.throws(() => tasks.current.move(local, separate.global), /different Tasks/u);
+  assert.throws(
+    () => tasks.current.move(local, separate.global),
+    TaskScopeError
+  );
   const copy: unknown = {...other};
   // @ts-expect-error A copied view does not belong to this connection.
   assert.throws(() => tasks.current.move(local, copy), /different Tasks/u);
@@ -290,11 +296,27 @@ test('disposing Tasks stops in-memory watchers and invalidates views', {timeout:
   const pending = stream.next();
   view.edit(task, 'two');
   assert.equal((await pending).value.task.description, 'two');
+  const unstarted = view.watch();
+  const {all} = tasks;
   const idle = stream.next();
   tasks.close();
   tasks.close();
   assert.equal((await idle).done, true);
-  assert.throws(() => view.list());
+  assert.equal((await unstarted.next()).done, true);
+  await assert.rejects(tasks.directory('.'), TasksClosedError);
+  assert.throws(() => tasks.current, TasksClosedError);
+  assert.throws(() => tasks.global, TasksClosedError);
+  assert.throws(() => tasks.all, TasksClosedError);
+  assert.throws(() => tasks.listFor(task), TasksClosedError);
+  assert.throws(() => tasks.revision(), TasksClosedError);
+  assert.throws(() => tasks.prune(), TasksClosedError);
+  assert.throws(() => view.get(task.id), TasksClosedError);
+  assert.throws(() => view.add('closed'), TasksClosedError);
+  assert.throws(() => view.list(), TasksClosedError);
+  assert.throws(() => all.count(), TasksClosedError);
+  assert.throws(() => all.snapshot(), TasksClosedError);
+  assert.throws(() => all.changes(), TasksClosedError);
+  assert.throws(() => all.watch(), TasksClosedError);
 });
 
 test('all mutations return complete immutable snapshots', async () => {
@@ -348,6 +370,8 @@ test('task errors expose scope, versions and recovery details', async () => {
   using tasks = await Tasks.open({file: ':memory:'});
   for (const type of [
     TaskNotFoundError,
+    TaskScopeError,
+    TasksClosedError,
     VersionConflictError,
     UnsupportedSchemaError,
     ExpiredRevisionError,
@@ -384,6 +408,7 @@ test('task errors expose scope, versions and recovery details', async () => {
     name: 'ExpiredRevisionError',
     since: 0,
     minimum: 3,
+    message: 'Revision 0 expired (minimum 3).',
   });
 });
 

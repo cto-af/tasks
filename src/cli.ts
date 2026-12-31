@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {Command, Option} from 'commander';
+import {ExpiredRevisionError, type Task, type TaskChange, Tasks, databasePath} from './index.js';
 import {
   type Output,
   type ScopeOptions,
@@ -13,7 +14,6 @@ import {
   queryScope,
   scope,
 } from './utils.js';
-import {type Task, type TaskChange, Tasks, databasePath} from './index.js';
 import type {Readable} from 'node:stream';
 import {once} from 'node:events';
 import {openEditor} from './editor.js';
@@ -429,6 +429,9 @@ if (import.meta.main) {
   try {
     await program.parseAsync();
   } catch (error) {
+    if (error instanceof ExpiredRevisionError) {
+      program.error(`${error.message} Resync with t watch --initial.`);
+    }
     program.error(error instanceof Error ? error.message : String(error));
   }
 }
