@@ -1,4 +1,5 @@
 import {ExpiredRevisionError, TaskError, TaskList, TaskNotFoundError, Tasks, UnsupportedSchemaError, VersionConflictError, databasePath} from '@cto.af/tasks';
+import {mkdir, rmdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import envPaths from 'env-paths';
 import {fixture} from './fixture.ts';
@@ -230,6 +231,40 @@ test('Tasks caches each built-in view behind a getter', async () => {
     assert.equal(tasks[name], view);
     assert.equal(Reflect.set(tasks, name, undefined), false);
   }
+});
+
+test('listFor selects the stored scope even after directory deletion', async t => {
+  const {dir} = await fixture(t);
+  using tasks = await Tasks.open({file: ':memory:'});
+  const project = path.join(dir, 'project');
+  await mkdir(project);
+  const other = await tasks.directory(project);
+  const local = tasks.current.add('local');
+  const global = tasks.global.add('global');
+  other.add('remote');
+  await rmdir(project);
+
+  assert.equal(tasks.listFor(local), tasks.current);
+  assert.equal(tasks.listFor(global), tasks.global);
+  assert.throws(() => tasks.listFor({...local, cwd: 'relative'}), TypeError);
+  const [task] = tasks.all.find('remote');
+  assert.ok(task);
+  const list = tasks.listFor(task);
+  assert.equal(list.cwd, other.cwd);
+  assert.deepEqual(list.get(task.id), task);
+  const updated = list.edit(task, 'updated');
+  assert.throws(() => tasks.listFor(task).remove(task), VersionConflictError);
+  const moved = list.move(updated, tasks.global);
+  const replacement = list.add('replacement');
+  assert.equal(replacement.id, task.id);
+  assert.throws(
+    () => tasks.listFor(updated).remove(updated),
+    VersionConflictError
+  );
+  assert.deepEqual(tasks.listFor(moved).remove(moved), moved);
+  assert.deepEqual(other.list(), [replacement]);
+  assert.deepEqual(tasks.current.list(), [local]);
+  assert.deepEqual(tasks.global.list(), [global]);
 });
 
 test('Tasks captures the opening directory and resolves relative paths from it', async t => {

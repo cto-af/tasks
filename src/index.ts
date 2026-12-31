@@ -158,6 +158,24 @@ export class Tasks implements Disposable {
   }
 
   /**
+   * Select the list recorded in a snapshot without consulting the filesystem.
+   *
+   * @param task Task whose stored scope selects the list.
+   * @returns A list on this connection, even if the directory was deleted.
+   * @throws If the stored scope is neither null nor an absolute path.
+   */
+  public listFor(task: Task): TaskList {
+    const {cwd} = task;
+    if (cwd === null) {
+      return this.global;
+    }
+    if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
+      throw new TypeError('Expected an absolute task directory or null');
+    }
+    return cwd === this.#cwd ? this.current : this.#list(cwd);
+  }
+
+  /**
    * Read the database-wide cursor.
    *
    * @returns The latest revision, including changes outside the current list.

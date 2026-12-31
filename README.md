@@ -169,6 +169,11 @@ tasks.global.remove(moved);
 - `addMany(texts)` and `removeMany(refs)` are atomic and return tasks in input
   order. Removals return the task state immediately before deletion.
 
+Use `tasks.listFor(task)` to act on a result from `tasks.all`. It selects the
+snapshot's stored list synchronously, even if the directory no longer exists.
+For example, `tasks.listFor(task).remove(task)` checks that the reviewed task
+still occupies that ID in its original list.
+
 **Pass a task snapshot to protect a decision you made earlier.** A
 `TaskRef` is a base36 ID or a snapshot containing `cwd`, `id`, `uuid` and
 `version`. The list checks the snapshot inside the write transaction, even
