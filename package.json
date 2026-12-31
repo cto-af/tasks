@@ -1,6 +1,6 @@
 {
   "name": "@cto.af/tasks",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "Directory-scoped and global task lists for the terminal",
   "main": "lib/index.js",
   "exports": "./lib/index.js",
