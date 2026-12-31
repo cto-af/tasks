@@ -238,6 +238,7 @@ test('Tasks shares one connection across scoped and read-only views', async t =>
     'changes',
     'watch',
     'get',
+    'tryGet',
     'add',
     'addMany',
     'edit',
@@ -257,6 +258,7 @@ test('Tasks shares one connection across scoped and read-only views', async t =>
   assert.equal(tasks.all.count(), 2);
   assert.equal('remove' in tasks.all, false);
   assert.equal('get' in tasks.all, false);
+  assert.equal('tryGet' in tasks.all, false);
   // @ts-expect-error The combined view must not expose mutations.
   assert.equal(tasks.all.add, undefined);
   assert.deepEqual(tasks.all.find('global'), [global]);
@@ -554,6 +556,26 @@ test('base36 IDs round-trip through queries, mutations, errors and history', asy
   assert.deepEqual(view.changes({since}).changes.map(e => e.task.id), ['10', 'z']);
   assert.equal(view.add('replacement').id, 'z');
   assert.equal(view.remove('Z').id, 'z');
+});
+
+test('tryGet returns undefined only for missing tasks', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  const view = tasks.current;
+  view.addMany(Array.from({length: 11}, (_, i) => String(i)));
+  const task = view.get('a');
+  const guard = {ifVersion: task.version};
+  assert.deepEqual(view.tryGet('A', guard), task);
+  assert.ok(Object.isFrozen(view.tryGet('a')));
+  assert.equal(tasks.global.tryGet('a'), undefined);
+  view.edit(task, 'changed');
+  assert.throws(() => view.tryGet('a', guard), VersionConflictError);
+  view.remove('a');
+  assert.equal(view.tryGet('a', guard), undefined);
+  assert.throws(() => view.get('a'), TaskNotFoundError);
+  assert.throws(() => view.tryGet('!'), TypeError);
+  assert.throws(() => view.tryGet('z'.repeat(20)), RangeError);
+  tasks.close();
+  assert.throws(() => view.tryGet('a'), TasksClosedError);
 });
 
 test('invalid IDs cannot select or delete a different task', async () => {

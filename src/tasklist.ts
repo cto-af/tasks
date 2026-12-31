@@ -35,6 +35,19 @@ export class TaskList extends Query<string | null> {
   }
 
   /**
+   * Look up a task when an empty ID slot is expected.
+   *
+   * @param id Base36 task ID.
+   * @param options Optional version guard.
+   * @returns The current task snapshot or undefined if the ID is unused.
+   */
+  public tryGet(id: string, options: VersionOptions = {}): Task | undefined {
+    checkOptions(options, ['ifVersion'], arguments.length > 2);
+    assertOpen(connectionFor(this).db);
+    return this.#lookup(parseId(id), options);
+  }
+
+  /**
    * Create a task using the lowest available ID.
    *
    * @param description Task text.
@@ -170,12 +183,20 @@ export class TaskList extends Query<string | null> {
   }
 
   #getByNumber(id: number, options: VersionOptions = {}): Task {
+    const task = this.#lookup(id, options);
+    if (!task) {
+      throw new TaskNotFoundError(this.cwd, id.toString(36));
+    }
+    return task;
+  }
+
+  #lookup(id: number, options: VersionOptions): Task | undefined {
     const {db} = connectionFor(this);
     const {cwd} = this;
     const {ifVersion: expected} = options;
     const task = db.prepare('SELECT * FROM tasks WHERE cwd IS ? AND id = ?').get(cwd, id);
     if (!task) {
-      throw new TaskNotFoundError(cwd, id.toString(36));
+      return undefined;
     }
     if (expected !== undefined && task.version !== expected) {
       throw new VersionConflictError(

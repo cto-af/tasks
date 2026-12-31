@@ -169,6 +169,10 @@ tasks.global.remove(moved);
 - `addMany(texts)` and `removeMany(refs)` are atomic and return tasks in input
   order. Removals return the task state immediately before deletion.
 
+Use `list.tryGet(id)` when a task may be missing. It returns `undefined`
+where `list.get(id)` throws `TaskNotFoundError`. Both accept `{ifVersion}`
+and throw on version conflicts, invalid IDs, or a closed connection.
+
 Use `tasks.listFor(task)` to act on a result from `tasks.all`. It selects the
 snapshot's stored list synchronously, even if the directory no longer exists.
 For example, `tasks.listFor(task).remove(task)` checks that the reviewed task
