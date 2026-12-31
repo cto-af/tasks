@@ -108,6 +108,8 @@ for (const size of [10, 1000]) {
   assert.equal(tasks.all.list().length, 3 * size);
 
   const search = `"Task ${size - 1}"`;
+  assert.equal(dense.count({search}), 1);
+  assert.equal(tasks.all.count({search}), 3);
   assert.equal(dense.find(search).length, 1);
   assert.equal(tasks.all.find(search).length, 3);
 
@@ -142,6 +144,8 @@ for (const size of [10, 1000]) {
   measure(`get by ID / ${size}`, () => dense.get(lastId), 2000);
   measure(`find directory / ${size}`, () => dense.find(search), 500);
   measure(`find all / ${3 * size}`, () => tasks.all.find(search), 500);
+  measure(`count FTS directory / ${size}`, () => dense.count({search}), 500);
+  measure(`count FTS all / ${3 * size}`, () => tasks.all.count({search}), 500);
   measure(`count directory / ${size}`, () => dense.count(), 1000);
   measure(`count global / ${size}`, () => tasks.global.count(), 1000);
   measure(`count all / ${3 * size}`, () => tasks.all.count(), 2000);

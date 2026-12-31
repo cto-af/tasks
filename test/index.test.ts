@@ -52,6 +52,24 @@ test('count distinguishes empty, directory, global and all scopes', async () => 
   assert.equal(tasks.all.count(), 3);
 });
 
+test('filtered counts match FTS5 lists in every scope', async t => {
+  const {dir} = await fixture(t);
+  using tasks = await Tasks.open({file: ':memory:'});
+  const other = await tasks.directory(dir);
+  tasks.current.addMany(['parser tests', 'parser parser', 'docs']);
+  tasks.global.add('parser tests');
+  other.add('parse tree');
+  for (const view of [tasks.current, tasks.global, other, tasks.all]) {
+    for (const search of ['par*', '"parser tests"', 'parser NOT tests', 'none']) {
+      assert.equal(view.count({search}), view.list({search}).length);
+    }
+    assert.equal(view.count({}), view.count());
+    assert.throws(() => view.count({search: '"'}), /unterminated/u);
+  }
+  assert.equal(tasks.current.count({search: 'parser'}), 2);
+  assert.equal(tasks.all.count({search: 'parser'}), 3);
+});
+
 test('watch reports committed changes from another connection', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
   using tasks = await Tasks.open({file});
@@ -504,6 +522,7 @@ test('each API accepts only its own named options', async () => {
   using tasks = await Tasks.open({file: ':memory:'});
   const view = tasks.all;
   const search = {search: 'example', limit: 10};
+  assert.throws(() => view.count(search), /Unknown option: limit/u);
   assert.throws(() => view.list(search), /Unknown option: limit/u);
   assert.throws(() => view.snapshot(search), /Unknown option: limit/u);
   const replay = {since: 0, poll: 10};

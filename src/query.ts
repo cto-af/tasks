@@ -61,7 +61,7 @@ export interface TaskSnapshot {
 /** Read-only operations shared by individual lists and the combined view. */
 export interface TaskQuery {
   /** Count matching tasks in this scope. */
-  count(): number;
+  count(options?: ListOptions): number;
 
   /** List tasks oldest first, optionally filtering by FTS5 expression. */
   list(options?: ListOptions): Task[];
@@ -164,18 +164,19 @@ export class Query<S extends Scope> implements TaskQuery {
   }
 
   /**
-   * Count tasks in this list.
+   * Count matching tasks without loading or sorting them.
    *
-   * @returns The number of tasks.
+   * @param options Optional full-text filter.
+   * @returns The number of matching tasks.
    */
-  public count(): number {
+  public count(options: ListOptions = {}): number {
+    if (arguments.length > 0) {
+      checkOptions(options, ['search'], arguments.length > 1);
+    }
     const {db} = connectionFor(this);
-    const cwd = this.#cwd;
     assertOpen(db);
-    const sql = 'SELECT COUNT(*) AS total FROM tasks';
-    const row = cwd === undefined ?
-      db.prepare(sql).get() :
-      db.prepare(`${sql} WHERE cwd IS ?`).get(cwd);
+    const {from, params} = this.#source(options.search);
+    const row = db.prepare(`SELECT COUNT(*) AS total FROM ${from}`).get(...params);
     return row?.total as number;
   }
 
@@ -265,10 +266,8 @@ export class Query<S extends Scope> implements TaskQuery {
     return this.#watch({initial, since, poll, signal: stop, onReady});
   }
 
-  #list(search?: string): Task[] {
-    const {db} = connectionFor(this);
+  #source(search?: string): {from: string; params: (string | null)[]} {
     const cwd = this.#cwd;
-    assertOpen(db);
     const params: (string | null)[] = [];
     let from = 'tasks';
     if (search !== undefined) {
@@ -279,6 +278,13 @@ export class Query<S extends Scope> implements TaskQuery {
       from += ' WHERE tasks.cwd IS ?';
       params.push(cwd);
     }
+    return {from, params};
+  }
+
+  #list(search?: string): Task[] {
+    const {db} = connectionFor(this);
+    assertOpen(db);
+    const {from, params} = this.#source(search);
     const query = db.prepare(`
       SELECT tasks.* FROM ${from} ORDER BY tasks.created, tasks.rowid
     `);

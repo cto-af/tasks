@@ -208,6 +208,9 @@ To preview a 90-day retention period, call
 
 Use the same view to query a list, replay its history, and follow changes.
 `view.find(query)` is shorthand for `view.list({search: query})`.
+Use `view.count({search: query})` to count the same FTS5 matches without
+loading or sorting tasks. Omit the filter to count every task in the view.
+
 `view.changes({since})` returns a `TaskChanges` batch with `{changes, revision}`
 from one read transaction. The array contains matching changes after
 `since` in revision order. The database-wide cursor can advance even when
