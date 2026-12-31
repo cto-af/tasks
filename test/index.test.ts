@@ -218,7 +218,7 @@ test('Tasks shares one connection across scoped and read-only views', async t =>
   assert.equal(returned.uuid, local.uuid);
   assert.deepEqual(tasks.global.list(), [returned, global]);
   assert.equal(tasks.revision(), 6);
-  assert.equal(tasks.all.changes().length, 6);
+  assert.equal(tasks.all.changes().changes.length, 6);
   assert.equal(tasks.prune({days: 0, dryRun: true}), 6);
 });
 
@@ -301,7 +301,7 @@ test('queries and change streams return frozen task snapshots', async () => {
   assert.ok(Object.isFrozen(initial.value.task));
   await stream.return(undefined);
   tasks.current.remove(task.id);
-  const events = tasks.all.changes();
+  const {changes: events} = tasks.all.changes();
   assert.deepEqual(events.map(event => event.action), ['ad', 'rm']);
   for (const event of events) {
     assert.ok(Object.isFrozen(event.task));
@@ -405,7 +405,7 @@ test('named options preserve guards and reject obsolete positional calls', async
   const task = view.add('guarded');
   const guard = {ifVersion: task.version};
   assert.deepEqual(view.get(task.id, guard), task);
-  assert.equal(view.changes({since: 0})[0]?.actor, 'alice');
+  assert.equal(view.changes({since: 0}).changes[0]?.actor, 'alice');
   assert.equal(tasks.prune({dryRun: true}), 0);
 
   // @ts-expect-error A filename must be passed as a named option.
@@ -417,7 +417,7 @@ test('named options preserve guards and reject obsolete positional calls', async
   // @ts-expect-error Do not silently discard a positional dry-run flag.
   assert.throws(() => tasks.prune(undefined, true), TypeError);
   assert.deepEqual(view.list(), [task]);
-  assert.equal(view.changes().length, 1);
+  assert.equal(view.changes().changes.length, 1);
 });
 
 test('base36 IDs round-trip through queries, mutations, errors and history', async () => {
@@ -439,7 +439,7 @@ test('base36 IDs round-trip through queries, mutations, errors and history', asy
   const since = tasks.revision();
   const removed = view.removeMany(['10', 'Z']);
   assert.deepEqual(removed.map(task => task.id), ['10', 'z']);
-  assert.deepEqual(view.changes({since}).map(e => e.task.id), ['10', 'z']);
+  assert.deepEqual(view.changes({since}).changes.map(e => e.task.id), ['10', 'z']);
   assert.equal(view.add('replacement').id, 'z');
   assert.equal(view.remove('Z').id, 'z');
 });
@@ -508,7 +508,7 @@ test('scoped watch shares its in-memory database and leaves it open', {timeout: 
   const since = 0;
   const stream = tasks.global.watch({since, poll: 5, signal: t.signal});
   const replay = await stream.next();
-  assert.deepEqual(replay.value, tasks.global.changes({since})[0]);
+  assert.deepEqual(replay.value, tasks.global.changes({since}).changes[0]);
   tasks.current.add('unrelated');
   const updated = tasks.global.edit(task, 'revised parser');
   const live = await stream.next();
@@ -544,7 +544,7 @@ for (const memory of [true, false]) {
       const matches = view.find('matching');
       assert.deepEqual(view.list({search: 'matching'}), matches);
       assert.equal(view.count(), view.list().length);
-      const history = view.changes({since});
+      const {changes: history} = view.changes({since});
       const ids = history.map(event => event.task.uuid);
       assert.deepEqual(matches.map(task => task.uuid), ids);
       for (const event of history) {
@@ -557,7 +557,7 @@ for (const memory of [true, false]) {
     source.current.move('1', source.global);
     (await source.directory(dir)).remove('0');
     for (const {view, stream, actions} of streams) {
-      const expected = view.changes({since: cursor});
+      const {changes: expected} = view.changes({since: cursor});
       assert.deepEqual(expected.map(event => event.action), actions);
       for (const event of expected) {
         assert.deepEqual((await stream.next()).value, event);

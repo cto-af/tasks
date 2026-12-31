@@ -82,12 +82,13 @@ for (const size of [10, 1000]) {
   assert.equal(head, 3 * size);
   assert.equal(await watchInitial(), size);
   assert.equal(dense.get('0').author, 'benchmark');
-  assert.equal(dense.changes({since: head}).length, 0);
-  assert.equal(dense.changes({since: head - 1}).length, 1);
-  assert.equal(tasks.all.changes({since: 0}).length, head);
+  assert.deepEqual(dense.changes({since: head}), {changes: [], revision: head});
+  assert.equal(dense.changes({since: head - 1}).changes.length, 1);
+  assert.equal(tasks.all.changes({since: 0}).changes.length, head);
   assert.notEqual(edit(), edit());
   assert.equal(roundTrip(), '0');
-  assert.deepEqual(writer.all.changes({since: start}).map(e => e.action), [
+  const {changes} = writer.all.changes({since: start});
+  assert.deepEqual(changes.map(e => e.action), [
     'ed',
     'ed',
     'rm',

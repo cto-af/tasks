@@ -199,8 +199,14 @@ To preview a 90-day retention period, call
 
 Use the same view to query a list, replay its history, and follow changes.
 `view.find(query)` is shorthand for `view.list({search: query})`.
-`changes({since})` returns a finite array. `watch({since})` replays the
-same records and continues with live changes in revision order.
+`view.changes({since})` returns a `TaskChanges` batch with `{changes, revision}`
+from one read transaction. The array contains matching changes after
+`since` in revision order. The database-wide cursor can advance even when
+only other lists changed and the array is empty. After processing the batch,
+resume from its `revision`. Reading `tasks.revision()` separately could skip
+a concurrent write.
+
+`view.watch({since})` replays the same records and continues with live changes.
 
 Use `view.snapshot()` to load a list and its database-wide revision in
 one read transaction. The returned `TaskSnapshot` includes a valid cursor

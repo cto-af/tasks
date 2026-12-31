@@ -83,6 +83,15 @@ export interface TaskChange {
   task: Task;
 }
 
+/** A scoped batch and the database-wide cursor read in the same transaction. */
+export interface TaskChanges {
+  /** Matching changes in revision order. */
+  readonly changes: TaskChange[];
+
+  /** Resume from this revision even when the batch is empty. */
+  readonly revision: number;
+}
+
 /** A scoped task list and the database-wide cursor for resuming from it. */
 export interface TaskSnapshot {
   readonly tasks: Task[];

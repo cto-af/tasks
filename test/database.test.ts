@@ -128,7 +128,7 @@ test('revisions persist snapshots, scopes and moves across connections', async t
   other.remove(moved);
   assert.equal(reader.revision(), 5);
   using reopened = await Tasks.open({file});
-  const events = reopened.all.changes({since: 0});
+  const {changes: events} = reopened.all.changes({since: 0});
   const records = events.map(e => [e.revision, e.action, e.task.description]);
   assert.deepEqual(records, [
     [1, 'ad', 'first'],
@@ -146,9 +146,12 @@ test('revisions persist snapshots, scopes and moves across connections', async t
   assert.equal(events[2]?.task.version, edited.version);
   assert.equal(events[3]?.task.version, moved.version);
   assert.equal(events[4]?.task.version, moved.version);
-  assert.deepEqual(reader.global.changes({since: 1}), events.slice(1, 3));
-  assert.deepEqual(other.changes({since: 0}), events.slice(3));
-  assert.deepEqual(reader.all.changes({since: 5}), []);
+  assert.deepEqual(reader.global.changes({since: 1}), {
+    changes: events.slice(1, 3),
+    revision: 5,
+  });
+  assert.deepEqual(other.changes({since: 0}).changes, events.slice(3));
+  assert.deepEqual(reader.all.changes({since: 5}), {changes: [], revision: 5});
 });
 
 test('rolled-back writes leave no revisions or task snapshots', async t => {
@@ -162,7 +165,7 @@ test('rolled-back writes leave no revisions or task snapshots', async t => {
     throw new Error('abort');
   }), /abort/u);
   assert.equal(all.snapshot().revision, 1);
-  assert.equal(all.changes({since: 0}).length, 1);
+  assert.equal(all.changes({since: 0}).changes.length, 1);
   assert.equal(global.get('0').description, 'original');
 });
 
@@ -174,7 +177,7 @@ test('writer identity is connection-local and authors are immutable', async t =>
   assert.throws(() => second.exec("UPDATE tasks SET author = 'bob'"), /immutable/u);
   second.exec("UPDATE tasks SET description = 'edited'");
   assert.equal(first.global.get('0').author, 'alice');
-  assert.deepEqual(first.global.changes({since: 0}).map(e => e.actor), ['alice', 'bob']);
+  assert.deepEqual(first.global.changes({since: 0}).changes.map(e => e.actor), ['alice', 'bob']);
 });
 
 test('watch propagates polling errors from invalid JavaScript options', async () => {
@@ -192,11 +195,11 @@ test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000
   global.addMany(['original', 'removed']);
   global.edit('0', 'edited');
   global.remove('1');
-  const [last] = global.changes({since: 2});
+  const {changes: [last]} = global.changes({since: 2});
   assert.equal(tasks.prune({days: 0}), 4);
   assert.equal(tasks.prune({days: 0}), 0);
   assert.equal(tasks.revision(), 4);
-  assert.deepEqual(global.changes(), []);
+  assert.deepEqual(global.changes(), {changes: [], revision: 4});
   assert.throws(() => global.changes({since: 3}), {
     constructor: ExpiredRevisionError,
     since: 3,
@@ -249,12 +252,42 @@ test('a concurrent commit during snapshot is delivered exactly once on resume', 
   assert.deepEqual(result, {tasks: [before], revision: 1});
   assert.equal(reader.isTransaction, false);
   const options = {since: result.revision, signal: t.signal};
-  const events = global.changes({since: options.since});
+  const {changes: events} = global.changes({since: options.since});
   assert.equal(events.length, 1);
   assert.equal(events[0]?.task.description, 'after');
   const stream = global.watch(options);
   assert.deepEqual((await stream.next()).value, events[0]);
   await stream.return(undefined);
+});
+
+test('empty scoped replay returns a cursor that excludes a concurrent commit', async t => {
+  const {file} = await fixture(t);
+  using reader = await openTaskDatabase({file});
+  reader.exec('PRAGMA journal_mode = WAL');
+  const global = createList(reader, null, t.signal);
+  using writer = await Tasks.open({file});
+  writer.current.add('unrelated');
+  const prepare = reader.prepare.bind(reader);
+  // Commit after reading the database head but before selecting changes.
+  const hook = t.mock.method(reader, 'prepare', (sql: string) => {
+    if (sql.includes('SELECT * FROM task_changes')) {
+      writer.global.add('concurrent');
+    }
+    return prepare(sql);
+  });
+  const first = global.changes({since: 0});
+  hook.mock.restore();
+  assert.deepEqual(first, {changes: [], revision: 1});
+  assert.equal(reader.isTransaction, false);
+  writer.current.add('also unrelated');
+  const next = global.changes({since: first.revision});
+  assert.equal(next.revision, 3);
+  assert.deepEqual(next.changes.map(e => e.revision), [2]);
+  assert.equal(next.changes[0]?.task.description, 'concurrent');
+  assert.deepEqual(global.changes({since: next.revision}), {
+    changes: [],
+    revision: 3,
+  });
 });
 
 test('snapshot releases its savepoint on failure and respects outer transactions', async t => {

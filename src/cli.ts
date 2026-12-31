@@ -202,7 +202,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
       using tasks = await Tasks.open();
       const view = await queryScope(tasks, opts);
       const {since} = opts;
-      for (const change of view.changes(since === undefined ? {} : {since})) {
+      const {changes} = view.changes(since === undefined ? {} : {since});
+      for (const change of changes) {
         if (!stdout.write(changeRecord(change, opts))) {
           await once(stdout, 'drain');
         }

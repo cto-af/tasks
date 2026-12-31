@@ -1,4 +1,4 @@
-import type {ChangesOptions, ListOptions, Task, TaskChange, TaskSnapshot, WatchOptions} from './index.js';
+import type {ChangesOptions, ListOptions, Task, TaskChange, TaskChanges, TaskSnapshot, WatchOptions} from './index.js';
 import {type DB, checkOptions, revision, taskFromRow} from './storage.js';
 import {ExpiredRevisionError} from './errors.js';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -17,8 +17,8 @@ export interface TaskQuery {
   /** Search descriptions using a SQLite FTS5 expression. */
   find(query: string): Task[];
 
-  /** Read retained history after an optional exclusive revision. */
-  changes(options?: ChangesOptions): TaskChange[];
+  /** Read retained changes and a matching database-wide revision. */
+  changes(options?: ChangesOptions): TaskChanges;
 
   /** Replay or snapshot tasks and follow changes until stopped. */
   watch(options?: WatchOptions): AsyncGenerator<TaskChange>;
@@ -106,11 +106,11 @@ export class Query implements TaskQuery {
    * Read retained history.
    *
    * @param options Optional exclusive revision cursor.
-   * @returns Changes in revision order.
+   * @returns Matching changes and a cursor for the next read.
    */
-  public changes(options: ChangesOptions = {}): TaskChange[] {
+  public changes(options: ChangesOptions = {}): TaskChanges {
     checkOptions(options, ['since'], arguments.length > 1);
-    return this.#readBatch(options).events;
+    return this.#readBatch(options);
   }
 
   /**
@@ -160,13 +160,13 @@ export class Query implements TaskQuery {
     }
     let batch = initial || since !== undefined ?
       this.#readBatch(options, initial) :
-      {head: revision(this.#db), events: []};
-    let cursor = since ?? batch.head;
+      {revision: revision(this.#db), changes: []};
+    let cursor = since ?? batch.revision;
     onReady?.();
     while (!signal.aborted) {
       // Advance even when all the changes belong to other directories.
-      cursor = Math.max(cursor, batch.head);
-      for (const change of batch.events) {
+      cursor = Math.max(cursor, batch.revision);
+      for (const change of batch.changes) {
         if (signal.aborted) {
           return;
         }
@@ -188,7 +188,7 @@ export class Query implements TaskQuery {
   #readBatch(
     {since}: ChangesOptions,
     initial = false
-  ): {head: number; events: TaskChange[]} {
+  ): TaskChanges {
     const db = this.#db;
     const cwd = this.#cwd;
     if (since !== undefined && (!Number.isSafeInteger(since) || since < 0)) {
@@ -219,7 +219,7 @@ export class Query implements TaskQuery {
       `);
       const cursor = since ?? 0;
       const rows = query.all(...(cwd === undefined ? [cursor] : [cursor, cwd]));
-      const events = rows.map(({
+      const changes = rows.map(({
         revision: rev,
         changed,
         action,
@@ -232,7 +232,7 @@ export class Query implements TaskQuery {
         action,
         task: taskFromRow(task),
       })) as unknown as TaskChange[];
-      return {head, events};
+      return {changes, revision: head};
     });
   }
 }
