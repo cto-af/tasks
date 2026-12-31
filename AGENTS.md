@@ -46,9 +46,9 @@ Keep connections private to `Tasks`. The installed `t` runs generated `lib/cli.j
   schema version in `test/fixtures/<version>.db`. Test against temporary
   copies. When migrations are added, verify version, task identity, history,
   contents, SQLite integrity and FTS5 after upgrading each older fixture.
-- Schema version 0 uses SQLite's default `PRAGMA user_version`. Until release,
-  keep upgrades out of the application. Back up and update the user's
-  database separately when the schema changes.
+- Published v0.0.2 uses schema version 0. Future schema changes require
+  an in-app migration. Update `PRAGMA user_version` in the same transaction
+  as the schema changes and preserve the published fixtures.
 - SQLite triggers append task snapshots to `task_changes` in the same
   transaction as each mutation. Revisions are database-wide. A move
   records `rm` then `ad`. Changes and watch use exclusive
