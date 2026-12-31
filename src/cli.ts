@@ -16,10 +16,10 @@ import {
   queryScope,
   scope,
 } from './utils.js';
+import {completionShell, install} from './install.js';
 import type {Readable} from 'node:stream';
 import {once} from 'node:events';
 import {openEditor} from './editor.js';
-import path from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {text as readText} from 'node:stream/consumers';
 import {styleText} from 'node:util';
@@ -307,13 +307,17 @@ export function createProgram(options: ProgramOptions = {}): Command {
       printLine(opts.json ? JSON.stringify(file) : text);
     });
 
+  program.command('install')
+    .description('Set up the database, shell completions and agent skill')
+    .option('-y, --yes', 'create ~/.agents without prompting')
+    .action(async (opts: {yes?: boolean}) => {
+      await install({stdin, stdout, stderr}, Boolean(opts.yes));
+    });
+
   program.command('completions')
     .description('Print the completion script for $SHELL (bash, zsh, fish)')
     .action(async () => {
-      const shell = path.basename(process.env.SHELL ?? '');
-      if (!['bash', 'zsh', 'fish'].includes(shell)) {
-        program.error(`Unsupported shell: ${shell || 'SHELL is unset'}. Expected bash, zsh or fish.`);
-      }
+      const shell = completionShell();
       const file = new URL(`../completions/t.${shell}`, import.meta.url);
       stdout.write(await readFile(file));
     });

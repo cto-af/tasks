@@ -11,7 +11,7 @@ _tasks_complete() {
     esac
   done
   case "$cmd" in
-    '') compadd add a ls list show find count edit del done rm d mv changes watch prune revision which completions ;;
+    '') compadd add a ls list show find count edit del done rm d mv changes watch prune revision which completions install ;;
     show|edit|del|done|rm|d|mv)
       ids=("${(@f)$(t ls --ids "${scope[@]}")}")
       compadd -a ids ;;

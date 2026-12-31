@@ -7,6 +7,7 @@ user. It requires Node.js 26.1.0 or newer.
 
 ```bash
 npm install -g @cto.af/tasks
+t install
 t add "Review the parser"       # Prints the new ID, starting at 0
 echo "Update tests" | t add
 t                             # List this directory's tasks, oldest first
@@ -103,11 +104,19 @@ Run `t prune --dry-run` to preview how many changes `t prune` would remove
 across **all lists**. The default cutoff is 30 days. Use `--days 0` to
 clear history while keeping current tasks.
 
-## Shell completion
+## Installation
 
-Add `source <(t completions)` to your Bash or Zsh startup file (after
-`compinit` in Zsh). For Fish, add `t completions | source` to
-`~/.config/fish/config.fish`. The command detects your shell from `$SHELL`.
+`t install` checks the database and configures `t completions` for Bash,
+Zsh or Fish using `$SHELL`. Start a new shell to load completions.
+
+It installs the skill in `~/.agents/skills/tasks`, asking before creating
+`~/.agents`. Use `--yes` to create it without prompting. If `~/.claude`
+exists, it gets an independent copy of `SKILL.md` in `~/.claude/skills/tasks`
+even if you skip `~/.agents`. Only the shared installation includes
+`agents/openai.yaml`.
+
+Run `t install` again after upgrading. It preserves locally edited skill
+files and reports their paths.
 
 ## TypeScript API
 

@@ -1,10 +1,10 @@
 function __cto_tasks_complete
     set -l tokens (commandline -opc)
-    argparse g/global C/directory= q/quiet j/json m/markdown a/all l/long 0/null batch days= dry-run initial since= timeout= poll= author= if-version= ids h/help -- $tokens[2..-1]
+    argparse g/global C/directory= y/yes q/quiet j/json m/markdown a/all l/long 0/null batch days= dry-run initial since= timeout= poll= author= if-version= ids h/help -- $tokens[2..-1]
     or return
 
     if not set -q argv[1]
-        printf '%s\n' add a ls list show find count edit del done rm d mv changes watch prune revision which completions
+        printf '%s\n' add a ls list show find count edit del done rm d mv changes watch prune revision which completions install
         return
     end
 
@@ -59,3 +59,4 @@ complete -c t -n '__cto_tasks_command add a edit del done rm d mv' -l author -x 
 complete -c t -n '__cto_tasks_command add a' -l batch -d 'Add a JSON array of tasks atomically'
 complete -c t -n '__cto_tasks_command prune' -l days -x -d 'Days of history to retain (default 30)'
 complete -c t -n '__cto_tasks_command prune' -l dry-run -d 'Only count eligible changes'
+complete -c t -n '__cto_tasks_command install' -s y -l yes -d 'Create ~/.agents without prompting'
