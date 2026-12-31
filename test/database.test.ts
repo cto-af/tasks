@@ -2,6 +2,7 @@ import {Connection, Query} from '#query';
 import {ExpiredRevisionError, TaskList, Tasks, UnsupportedSchemaError} from '@cto.af/tasks';
 import {insert, openTaskDatabase, write} from '#storage';
 import assert from 'node:assert/strict';
+import {copyFile} from 'node:fs/promises';
 import {fixture} from './fixture.ts';
 import {test} from 'node:test';
 
@@ -72,19 +73,64 @@ test('search index rolls back with tasks and handles reused IDs', async t => {
   assert.equal(global.list({search: 'replacement'})[0]?.id, '0');
 });
 
-test('schema starts at four and newer versions are preserved', async t => {
+test('version zero fixture matches the schema and replays its history', async t => {
+  const {file} = await fixture(t);
+  await copyFile('test/fixtures/0.db', file);
+  {
+    using db = await openTaskDatabase({file});
+    using fresh = await openTaskDatabase({file: ':memory:'});
+    const schema = `
+      SELECT name, sql FROM sqlite_schema
+      WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB 'task_search_*'
+      ORDER BY name
+    `;
+    assert.deepEqual(db.prepare(schema).all(), fresh.prepare(schema).all());
+    assert.equal(db.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok');
+    db.exec("INSERT INTO task_search(task_search, rank) VALUES ('integrity-check', 1)");
+  }
+  using tasks = await Tasks.open({file});
+  const live = tasks.all.list();
+  assert.equal(live.length, 100);
+  assert.equal(tasks.global.count(), 20);
+  assert.equal(new Set(live.map(task => task.cwd)).size, 5);
+  assert.equal(tasks.all.find('archive').length, 5);
+
+  const {changes} = tasks.all.changes({since: 0});
+  assert.equal(changes.length, 119);
+  const replay = new Map();
+  for (const {action, task} of changes) {
+    if (action === 'rm') {
+      assert.ok(replay.delete(task.uuid));
+    } else {
+      assert.equal(replay.has(task.uuid), action === 'ed');
+      replay.set(task.uuid, task);
+    }
+  }
+  assert.deepEqual(replay, new Map(live.map(task => [task.uuid, {...task}])));
+});
+
+test('reject an unrelated unversioned database', async t => {
   const {file} = await fixture(t);
   {
     using db = await openTaskDatabase({file});
-    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 4);
-    db.exec('PRAGMA user_version = 5');
+    db.exec('DROP TABLE tasks');
+  }
+  await assert.rejects(openTaskDatabase({file}), /Not a task database/u);
+});
+
+test('schema starts at zero and newer versions are preserved', async t => {
+  const {file} = await fixture(t);
+  {
+    using db = await openTaskDatabase({file});
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 0);
+    db.exec('PRAGMA user_version = 1');
   }
   const unsupported = {
     constructor: UnsupportedSchemaError,
     name: 'UnsupportedSchemaError',
-    message: 'Unsupported task database schema version: 5',
-    actual: 5,
-    supported: 4,
+    message: 'Unsupported task database schema version: 1',
+    actual: 1,
+    supported: 0,
   };
   await assert.rejects(Tasks.open({file}), unsupported);
   // A second open must still fail if the first left the version intact.

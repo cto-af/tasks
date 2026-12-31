@@ -12,7 +12,7 @@ const {Database = sqlite.DatabaseSync} = sqlite as typeof sqlite & {
   Database?: typeof sqlite.DatabaseSync;
 };
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 0;
 const {data: ctoafData} = envPaths('@cto.af');
 
 /**
@@ -215,15 +215,32 @@ export async function openTaskDatabase(
   try {
     const actor = author?.trim() || null;
     db.function('task_actor', () => actor);
-    const version = db.prepare('PRAGMA user_version');
-    if (version.get()?.user_version !== SCHEMA_VERSION) {
+    // An empty SQLite file and the initial schema both have version zero.
+    const schema = db.prepare(`
+      SELECT user_version,
+        EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='tasks') AS ready,
+        EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table') AS populated
+      FROM pragma_user_version
+    `);
+    function needsInitialization(): boolean {
+      const row = schema.get() as {
+        user_version: number;
+        ready: number;
+        populated: number;
+      };
+      if (row.user_version !== SCHEMA_VERSION) {
+        throw new UnsupportedSchemaError(row.user_version, SCHEMA_VERSION);
+      }
+      if (row.populated && !row.ready) {
+        throw new Error('Not a task database');
+      }
+      return !row.ready;
+    }
+    if (needsInitialization()) {
       write(db, () => {
-        // Another process may have upgraded while we waited for the lock.
-        const current = version.get()?.user_version as number;
-        if (current === 0 && !db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table'").get()) {
+        // Another process may have initialized it while we waited for the lock.
+        if (needsInitialization()) {
           initialize(db);
-        } else if (current !== SCHEMA_VERSION) {
-          throw new UnsupportedSchemaError(current, SCHEMA_VERSION);
         }
       });
     }

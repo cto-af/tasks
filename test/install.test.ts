@@ -57,7 +57,7 @@ test('install upgrades the Fish hook and installs independent Claude files', asy
   await writeFile(config, '# before\nt completions | source\n# after\n');
   assert.match((await run('Yes\n')).err, /Create ~\/.agents/u);
   using db = await openTaskDatabase({file});
-  assert.ok(db.prepare('PRAGMA user_version').get()?.user_version);
+  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 0);
   const script = await readFile(config, 'utf8');
   assert.ok(script.startsWith('# before\n'));
   assert.ok(script.includes('command -sq t'));

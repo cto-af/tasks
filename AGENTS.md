@@ -42,12 +42,11 @@ Keep connections private to `Tasks`. The installed `t` runs generated `lib/cli.j
 
 ## Storage invariants
 
-- Keep one synthetic database per schema version in `test/fixtures/<version>.db`.
-  Preserve old fixtures and use temporary copies for tests that write to them.
-- When migration code is added, test upgrading a temporary copy of each
-  supported older fixture to the current schema. Verify `PRAGMA user_version`,
-  task identities and contents, SQLite integrity, and FTS5 search results.
-- Schema version 4 uses `PRAGMA user_version`. Until the first release,
+- Keep a synthetic SQLite database with tasks and change history for each
+  schema version in `test/fixtures/<version>.db`. Test against temporary
+  copies. When migrations are added, verify version, task identity, history,
+  contents, SQLite integrity and FTS5 after upgrading each older fixture.
+- Schema version 0 uses SQLite's default `PRAGMA user_version`. Until release,
   keep upgrades out of the application. Back up and update the user's
   database separately when the schema changes.
 - SQLite triggers append task snapshots to `task_changes` in the same

@@ -159,6 +159,14 @@ for (const size of [10, 1000]) {
   measure(`resume one / ${size}`, () => dense.changes({since: head - 1}), 1000);
   measure(`replay directory / ${size}`, () => dense.changes({since: 0}), iterations);
   measure(`replay all / ${head}`, () => tasks.all.changes({since: 0}), iterations);
+  bench(`reopen database / ${3 * size}`, async b => {
+    const runs = 20;
+    b.start();
+    for (let i = 0; i < runs; i++) {
+      using _reader = await Tasks.open({file});
+    }
+    b.end(runs);
+  });
   bench(`watch initial / ${size}`, async b => {
     const runs = size === 10 ? 20 : 5;
     b.start();
