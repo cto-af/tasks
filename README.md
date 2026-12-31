@@ -134,9 +134,7 @@ const task = tasks.current.add('Review the parser');
 tasks.current.edit(task, 'Review the parser and lexer');
 ```
 
-For the full API reference, run `pnpm run docs` in this repository and
-open `docs/index.html`. Run `pnpm test` for tests, `pnpm build` for all
-checks or `pnpm benchmark` for benchmarks (Node.js 26.9 or newer).
+Full [API documentation](http://cto-af.github.io/tasks/) is available.
 
 [![Tests](https://github.com/cto-af/tasks/actions/workflows/node.js.yml/badge.svg)](https://github.com/cto-af/tasks/actions/workflows/node.js.yml)
 [![codecov](https://codecov.io/gh/cto-af/tasks/graph/badge.svg?token=Yob5HnlH1x)](https://codecov.io/gh/cto-af/tasks)
