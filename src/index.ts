@@ -1,7 +1,7 @@
+import {Connection, Query, type TaskQuery} from './query.js';
 import {type DB, assertOpen, checkOptions, openTaskDatabase, revision, write} from './storage.js';
-import {Query, type TaskQuery} from './query.js';
-import {TaskList, createList} from './tasklist.js';
 import {realpath, stat} from 'node:fs/promises';
+import {TaskList} from './tasklist.js';
 import path from 'node:path';
 
 export {TaskList, type TaskQuery};
@@ -107,7 +107,7 @@ export interface TaskSnapshot {
 
 /** Own a single connection shared by all scoped views and watchers. */
 export class Tasks implements Disposable {
-  readonly #db: DB;
+  readonly #connection: Connection;
   readonly #cwd: string;
   readonly #closed = new AbortController();
   #current?: TaskList;
@@ -115,28 +115,28 @@ export class Tasks implements Disposable {
   #all?: TaskQuery;
 
   private constructor(db: DB, cwd: string) {
-    this.#db = db;
+    this.#connection = new Connection(db, this.#closed.signal);
     this.#cwd = cwd;
   }
 
   /** Tasks in the working directory captured at open time. */
   public get current(): TaskList {
-    assertOpen(this.#db);
-    this.#current ??= this.#list(this.#cwd);
+    assertOpen(this.#connection.db);
+    this.#current ??= new TaskList(this.#connection, this.#cwd);
     return this.#current;
   }
 
   /** The global task list. */
   public get global(): TaskList {
-    assertOpen(this.#db);
-    this.#global ??= this.#list(null);
+    assertOpen(this.#connection.db);
+    this.#global ??= new TaskList(this.#connection, null);
     return this.#global;
   }
 
   /** Read-only view across all lists. */
   public get all(): TaskQuery {
-    assertOpen(this.#db);
-    this.#all ??= new Query(this.#db, undefined, this.#closed.signal);
+    assertOpen(this.#connection.db);
+    this.#all ??= new Query(this.#connection, undefined);
     return this.#all;
   }
 
@@ -160,14 +160,14 @@ export class Tasks implements Disposable {
    * @throws If the path is missing or is not a directory.
    */
   public async directory(dir: string): Promise<TaskList> {
-    assertOpen(this.#db);
+    assertOpen(this.#connection.db);
     const target = path.resolve(this.#cwd, dir);
     if (!(await stat(target)).isDirectory()) {
       throw new TypeError(`Expected a directory: ${dir}`);
     }
     const cwd = await realpath(target);
-    assertOpen(this.#db);
-    return this.#list(cwd);
+    assertOpen(this.#connection.db);
+    return new TaskList(this.#connection, cwd);
   }
 
   /**
@@ -178,7 +178,7 @@ export class Tasks implements Disposable {
    * @throws If the stored scope is neither null nor an absolute path.
    */
   public listFor(task: Task): TaskList {
-    assertOpen(this.#db);
+    assertOpen(this.#connection.db);
     const {cwd} = task;
     if (cwd === null) {
       return this.global;
@@ -186,7 +186,9 @@ export class Tasks implements Disposable {
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
       throw new TypeError('Expected an absolute task directory or null');
     }
-    return cwd === this.#cwd ? this.current : this.#list(cwd);
+    return cwd === this.#cwd ?
+      this.current :
+      new TaskList(this.#connection, cwd);
   }
 
   /**
@@ -195,7 +197,7 @@ export class Tasks implements Disposable {
    * @returns The latest revision, including changes outside the current list.
    */
   public revision(): number {
-    return revision(this.#db);
+    return revision(this.#connection.db);
   }
 
   /**
@@ -207,7 +209,7 @@ export class Tasks implements Disposable {
    */
   public prune(options: PruneOptions = {}): number {
     checkOptions(options, ['days', 'dryRun'], arguments.length > 1);
-    const db = this.#db;
+    const {db} = this.#connection;
     const {days = 30, dryRun = false} = options;
     if (!Number.isSafeInteger(days) || days < 0 || days > 365000) {
       throw new RangeError('Expected 0 to 365000 retention days');
@@ -246,17 +248,13 @@ export class Tasks implements Disposable {
 
   /** Stop watchers and close the shared connection. Safe to call repeatedly. */
   public close(): void {
-    if (this.#db.isOpen) {
+    if (this.#connection.db.isOpen) {
       this.#closed.abort();
-      this.#db.close();
+      this.#connection.db.close();
     }
   }
 
   public [Symbol.dispose](): void {
     this.close();
-  }
-
-  #list(cwd: string | null): TaskList {
-    return createList(this.#db, cwd, this.#closed.signal);
   }
 }

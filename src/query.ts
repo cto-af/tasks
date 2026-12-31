@@ -47,21 +47,65 @@ function withRevision<T>(db: DB, read: (head: number) => T): T {
   }
 }
 
-/** Shared read operations for one list or all lists. */
-export class Query implements TaskQuery {
-  readonly #db: DB;
-  readonly #cwd: string | null | undefined;
-  readonly #closed: AbortSignal;
+type Scope = string | null | undefined;
 
-  public constructor(
-    db: DB,
-    cwd: string | null | undefined,
-    closed: AbortSignal
-  ) {
+/** Internal connection shared by the views of a single Tasks instance. */
+export class Connection {
+  public readonly closed: AbortSignal;
+  readonly #db: DB;
+
+  public constructor(db: DB, closed: AbortSignal) {
     this.#db = db;
+    this.closed = closed;
+  }
+
+  public get db(): DB {
+    return this.#db;
+  }
+}
+
+// The connection is never a reflected property of a public view.
+const connections = new WeakMap<Query<Scope>, Connection>();
+
+/**
+ * Look up a view's connection inside the package.
+ *
+ * @param view A query or list.
+ * @returns The connection used by the view.
+ * @throws If the receiver is not a registered view.
+ */
+export function connectionFor(view: Query<Scope>): Connection {
+  const connection = connections.get(view);
+  if (!connection) {
+    throw new TypeError('Invalid query receiver');
+  }
+  return connection;
+}
+
+/** Shared read operations for one list or all lists. */
+export class Query<S extends Scope> implements TaskQuery {
+  readonly #cwd: S;
+
+  /**
+   * Bind a view to the connection owned by Tasks.
+   *
+   * @param connection Internal connection shared by the views.
+   * @param cwd Directory, null for global, or undefined for all lists.
+   * @throws If constructed without an internal connection.
+   * @hidden
+   */
+  public constructor(connection: Connection, cwd: S) {
+    if (!(connection instanceof Connection)) {
+      throw new TypeError('Use Tasks.open() to obtain a task list');
+    }
+    connections.set(this, connection);
     this.#cwd = cwd;
-    this.#closed = closed;
     Object.freeze(this);
+  }
+
+  /** Stored scope of the view. */
+  public get cwd(): S {
+    return this.#cwd;
   }
 
   /**
@@ -70,7 +114,7 @@ export class Query implements TaskQuery {
    * @returns The number of tasks.
    */
   public count(): number {
-    const db = this.#db;
+    const {db} = connectionFor(this);
     const cwd = this.#cwd;
     assertOpen(db);
     const sql = 'SELECT COUNT(*) AS total FROM tasks';
@@ -99,7 +143,7 @@ export class Query implements TaskQuery {
    */
   public snapshot(options: ListOptions = {}): TaskSnapshot {
     checkOptions(options, ['search'], arguments.length > 1);
-    return withRevision(this.#db, head => ({
+    return withRevision(connectionFor(this).db, head => ({
       tasks: this.#list(options.search),
       revision: head,
     }));
@@ -141,7 +185,8 @@ export class Query implements TaskQuery {
       ['initial', 'since', 'poll', 'signal', 'onReady'],
       arguments.length > 1
     );
-    assertOpen(this.#db);
+    const {db, closed} = connectionFor(this);
+    assertOpen(db);
     const {initial = false, since, poll = 500, signal, onReady} = options;
     if (typeof initial !== 'boolean') {
       throw new TypeError('Expected a boolean initial option');
@@ -160,13 +205,13 @@ export class Query implements TaskQuery {
       throw new TypeError('Expected onReady to be a function');
     }
     const stop = signal === undefined ?
-      this.#closed :
-      AbortSignal.any([this.#closed, signal]);
+      closed :
+      AbortSignal.any([closed, signal]);
     return this.#watch({initial, since, poll, signal: stop, onReady});
   }
 
   #list(search?: string): Task[] {
-    const db = this.#db;
+    const {db} = connectionFor(this);
     const cwd = this.#cwd;
     assertOpen(db);
     const params: (string | null)[] = [];
@@ -198,7 +243,7 @@ export class Query implements TaskQuery {
     }
     let batch = initial || since !== undefined ?
       this.#readBatch(since, initial) :
-      {revision: revision(this.#db), changes: []};
+      {revision: revision(connectionFor(this).db), changes: []};
     let cursor = since ?? batch.revision;
     onReady?.();
     while (!signal.aborted) {
@@ -227,7 +272,7 @@ export class Query implements TaskQuery {
     since: number | undefined,
     initial = false
   ): TaskChanges {
-    const db = this.#db;
+    const {db} = connectionFor(this);
     const cwd = this.#cwd;
     return withRevision(db, head => {
       if (since !== undefined) {

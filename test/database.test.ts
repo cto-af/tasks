@@ -1,8 +1,7 @@
-import {ExpiredRevisionError, Tasks, UnsupportedSchemaError} from '@cto.af/tasks';
+import {Connection, Query} from '#query';
+import {ExpiredRevisionError, TaskList, Tasks, UnsupportedSchemaError} from '@cto.af/tasks';
 import {insert, openTaskDatabase, write} from '#storage';
-import {Query} from '#query';
 import assert from 'node:assert/strict';
-import {createList} from '#tasklist';
 import {fixture} from './fixture.ts';
 import {test} from 'node:test';
 
@@ -23,9 +22,10 @@ test('add allocates independent IDs and stores UTC milliseconds', async () => {
 
 test('list filters by scope and breaks timestamp ties by insertion order', async t => {
   using db = await openTaskDatabase({file: ':memory:'});
-  const current = createList(db, process.cwd(), t.signal);
-  const global = createList(db, null, t.signal);
-  const all = new Query(db, undefined, t.signal);
+  const connection = new Connection(db, t.signal);
+  const current = new TaskList(connection, process.cwd());
+  const global = new TaskList(connection, null);
+  const all = new Query(connection, undefined);
   const cwd = process.cwd();
   const early = '2026-01-01T00:00:00.000Z';
   write(db, () => {
@@ -44,7 +44,8 @@ test('list filters by scope and breaks timestamp ties by insertion order', async
 
 test('duplicate global IDs roll back the entire write', async t => {
   using db = await openTaskDatabase({file: ':memory:'});
-  const global = createList(db, null, t.signal);
+  const connection = new Connection(db, t.signal);
+  const global = new TaskList(connection, null);
   assert.throws(() => write(db, () => {
     insert(db, null, 'global');
     db.exec("INSERT INTO tasks (id, cwd, description, created, uuid) SELECT id, cwd, description, created, 'different' FROM tasks");
@@ -55,7 +56,8 @@ test('duplicate global IDs roll back the entire write', async t => {
 
 test('search index rolls back with tasks and handles reused IDs', async t => {
   using db = await openTaskDatabase({file: ':memory:'});
-  const global = createList(db, null, t.signal);
+  const connection = new Connection(db, t.signal);
+  const global = new TaskList(connection, null);
   global.add('original');
   assert.throws(() => write(db, () => {
     db.exec('DELETE FROM tasks');
@@ -91,8 +93,9 @@ test('schema starts at four and newer versions are preserved', async t => {
 
 test('UUIDs are immutable and stale snapshots cannot move tasks', async t => {
   using db = await openTaskDatabase({file: ':memory:'});
-  const current = createList(db, process.cwd(), t.signal);
-  const global = createList(db, null, t.signal);
+  const connection = new Connection(db, t.signal);
+  const current = new TaskList(connection, process.cwd());
+  const global = new TaskList(connection, null);
   const original = global.add('initial');
   assert.match(original.uuid, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u);
   assert.throws(() => db.exec("UPDATE tasks SET uuid = 'changed'"), /immutable/u);
@@ -156,8 +159,9 @@ test('revisions persist snapshots, scopes and moves across connections', async t
 
 test('rolled-back writes leave no revisions or task snapshots', async t => {
   using db = await openTaskDatabase({file: ':memory:'});
-  const global = createList(db, null, t.signal);
-  const all = new Query(db, undefined, t.signal);
+  const connection = new Connection(db, t.signal);
+  const global = new TaskList(connection, null);
+  const all = new Query(connection, undefined);
   global.add('original');
   assert.throws(() => write(db, () => {
     db.exec("UPDATE tasks SET description = 'temporary'; DELETE FROM tasks");
@@ -217,7 +221,8 @@ test('full pruning keeps live snapshots and monotonic revisions', {timeout: 3000
 
 test('SQLite stores integer IDs for both tasks and history', async t => {
   using db = await openTaskDatabase({file: ':memory:'});
-  const global = createList(db, null, t.signal);
+  const connection = new Connection(db, t.signal);
+  const global = new TaskList(connection, null);
   global.addMany(Array.from({length: 11}, () => 'example'));
   assert.equal(global.get('A').id, 'a');
   const query = db.prepare(`SELECT id FROM tasks WHERE id = 10
@@ -228,7 +233,8 @@ test('SQLite stores integer IDs for both tasks and history', async t => {
 test('a concurrent commit during snapshot is delivered exactly once on resume', {timeout: 3000}, async t => {
   const {file} = await fixture(t);
   using reader = await openTaskDatabase({file});
-  const global = createList(reader, null, t.signal);
+  const connection = new Connection(reader, t.signal);
+  const global = new TaskList(connection, null);
   reader.exec('PRAGMA journal_mode = WAL');
   using writer = await Tasks.open({file});
   const before = writer.global.add('before');
@@ -257,7 +263,8 @@ test('empty scoped replay returns a cursor that excludes a concurrent commit', a
   const {file} = await fixture(t);
   using reader = await openTaskDatabase({file});
   reader.exec('PRAGMA journal_mode = WAL');
-  const global = createList(reader, null, t.signal);
+  const connection = new Connection(reader, t.signal);
+  const global = new TaskList(connection, null);
   using writer = await Tasks.open({file});
   writer.current.add('unrelated');
   const prepare = reader.prepare.bind(reader);
@@ -285,7 +292,8 @@ test('empty scoped replay returns a cursor that excludes a concurrent commit', a
 
 test('snapshot releases its savepoint on failure and respects outer transactions', async t => {
   using db = await openTaskDatabase({file: ':memory:'});
-  const global = createList(db, null, t.signal);
+  const connection = new Connection(db, t.signal);
+  const global = new TaskList(connection, null);
   assert.throws(() => global.snapshot({search: '"'}), /unterminated/u);
   assert.equal(db.isTransaction, false);
   db.exec('BEGIN');

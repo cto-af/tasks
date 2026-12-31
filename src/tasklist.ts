@@ -1,7 +1,7 @@
-import {type DB, assertOpen, checkOptions, clean, insert, nextId, taskFromRow, write} from './storage.js';
+import {Query, connectionFor} from './query.js';
 import type {Task, TaskRef, VersionOptions} from './index.js';
 import {TaskNotFoundError, TaskScopeError, VersionConflictError} from './errors.js';
-import {Query} from './query.js';
+import {assertOpen, checkOptions, clean, insert, nextId, taskFromRow, write} from './storage.js';
 
 function parseId(value: string): number {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9]+$/u.test(value)) {
@@ -14,33 +14,8 @@ function parseId(value: string): number {
   return id;
 }
 
-// Internal factory for Tasks and SQLite fixtures. Keep the constructor private.
-export let createList: (
-  db: DB,
-  cwd: string | null,
-  closed: AbortSignal
-) => TaskList;
-
 /** One directory or the global list, bound to a Tasks connection. */
-export class TaskList extends Query {
-  readonly #db: DB;
-  readonly #cwd: string | null;
-
-  static {
-    createList = (db, cwd, closed): TaskList => new TaskList(db, cwd, closed);
-  }
-
-  private constructor(db: DB, cwd: string | null, closed: AbortSignal) {
-    super(db, cwd, closed);
-    this.#db = db;
-    this.#cwd = cwd;
-  }
-
-  /** The directory for this list, or null for global tasks. */
-  public get cwd(): string | null {
-    return this.#cwd;
-  }
-
+export class TaskList extends Query<string | null> {
   /**
    * Read one task.
    *
@@ -50,7 +25,7 @@ export class TaskList extends Query {
    */
   public get(id: string, options: VersionOptions = {}): Task {
     checkOptions(options, ['ifVersion'], arguments.length > 2);
-    assertOpen(this.#db);
+    assertOpen(connectionFor(this).db);
     return this.#getByNumber(parseId(id), options);
   }
 
@@ -66,7 +41,8 @@ export class TaskList extends Query {
       throw new TypeError('add does not accept options');
     }
     const text = clean(description);
-    return write(this.#db, () => this.#insert(text));
+    const {db} = connectionFor(this);
+    return write(db, () => this.#insert(text));
   }
 
   /**
@@ -81,7 +57,8 @@ export class TaskList extends Query {
       throw new TypeError('addMany does not accept options');
     }
     const texts = descriptions.map(clean);
-    return write(this.#db, () => texts.map(text => this.#insert(text)));
+    const {db} = connectionFor(this);
+    return write(db, () => texts.map(text => this.#insert(text)));
   }
 
   /**
@@ -99,13 +76,14 @@ export class TaskList extends Query {
   ): Task {
     checkOptions(options, ['ifVersion'], arguments.length > 3);
     const text = clean(description);
-    return write(this.#db, () => {
+    const {db} = connectionFor(this);
+    return write(db, () => {
       const {id, task} = this.#resolveTarget(
         ref,
         options,
         'Task changed during editing'
       );
-      this.#db.prepare('UPDATE tasks SET description = ? WHERE uuid = ?')
+      db.prepare('UPDATE tasks SET description = ? WHERE uuid = ?')
         .run(text, task.uuid);
       return this.#getByNumber(id);
     });
@@ -120,10 +98,11 @@ export class TaskList extends Query {
    */
   public remove(ref: TaskRef, options: VersionOptions = {}): Task {
     checkOptions(options, ['ifVersion'], arguments.length > 2);
-    return write(this.#db, () => {
+    const {db} = connectionFor(this);
+    return write(db, () => {
       const {id, task} = this.#resolveTarget(ref, options);
-      this.#db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?')
-        .run(this.#cwd, id);
+      db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?')
+        .run(this.cwd, id);
       return task;
     });
   }
@@ -139,11 +118,12 @@ export class TaskList extends Query {
     if (arguments.length > 1) {
       throw new TypeError('removeMany does not accept options');
     }
-    return write(this.#db, () => {
-      const statement = this.#db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?');
+    const {db} = connectionFor(this);
+    return write(db, () => {
+      const statement = db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?');
       return refs.map(ref => {
         const {id, task} = this.#resolveTarget(ref);
-        statement.run(this.#cwd, id);
+        statement.run(this.cwd, id);
         return task;
       });
     });
@@ -164,29 +144,29 @@ export class TaskList extends Query {
     options: VersionOptions = {}
   ): Task {
     checkOptions(options, ['ifVersion'], arguments.length > 3);
-    if (!(#db in target) || target.#db !== this.#db) {
+    const {db} = connectionFor(this);
+    if (!(target instanceof TaskList) || connectionFor(target).db !== db) {
       throw new TaskScopeError('Destination belongs to a different Tasks instance');
     }
-    const db = this.#db;
     return write(db, () => {
       const {task} = this.#resolveTarget(ref, options, 'Task changed before move');
-      if (this.#cwd === target.#cwd) {
+      if (this.cwd === target.cwd) {
         return task;
       }
-      const next = nextId(db, target.#cwd);
+      const next = nextId(db, target.cwd);
       db.prepare('UPDATE tasks SET cwd = ?, id = ? WHERE uuid = ?')
-        .run(target.#cwd, next, task.uuid);
+        .run(target.cwd, next, task.uuid);
       return target.#getByNumber(next);
     });
   }
 
   #insert(text: string): Task {
-    return this.#getByNumber(insert(this.#db, this.#cwd, text));
+    return this.#getByNumber(insert(connectionFor(this).db, this.cwd, text));
   }
 
   #getByNumber(id: number, options: VersionOptions = {}): Task {
-    const db = this.#db;
-    const cwd = this.#cwd;
+    const {db} = connectionFor(this);
+    const {cwd} = this;
     const {ifVersion: expected} = options;
     const task = db.prepare('SELECT * FROM tasks WHERE cwd IS ? AND id = ?').get(cwd, id);
     if (!task) {
@@ -207,8 +187,8 @@ export class TaskList extends Query {
     options: VersionOptions = {},
     message?: string
   ): {id: number; task: Task} {
-    const db = this.#db;
-    const cwd = this.#cwd;
+    const {db} = connectionFor(this);
+    const {cwd} = this;
     if (typeof ref !== 'object' || !ref) {
       const id = parseId(ref);
       return {id, task: this.#getByNumber(id, options)};

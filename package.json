@@ -6,8 +6,7 @@
   "exports": "./lib/index.js",
   "imports": {
     "#query": "./lib/query.js",
-    "#storage": "./lib/storage.js",
-    "#tasklist": "./lib/tasklist.js"
+    "#storage": "./lib/storage.js"
   },
   "files": [
     "SKILL.md",

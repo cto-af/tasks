@@ -205,6 +205,22 @@ test('public batch operations preserve order and roll back as a unit', async () 
   assert.equal(tasks.global.count(), 0);
 });
 
+test('views keep connections private and reject unregistered receivers', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  for (const view of [tasks.current, tasks.global, tasks.all]) {
+    assert.deepEqual(Reflect.ownKeys(view), []);
+    assert.equal('db' in view, false);
+  }
+  const owner: unknown = tasks;
+  const destination: unknown = tasks.all;
+  // @ts-expect-error A public Tasks instance is not an internal connection.
+  assert.throws(() => new TaskList(owner, null), TypeError);
+  const fake = Object.create(TaskList.prototype);
+  assert.throws(() => fake.count(), TypeError);
+  // @ts-expect-error The combined view cannot receive a move.
+  assert.throws(() => tasks.current.move('0', destination), TaskScopeError);
+});
+
 test('Tasks shares one connection across scoped and read-only views', async t => {
   const {dir} = await fixture(t);
   using tasks = await Tasks.open({file: ':memory:', author: 'alice'});
