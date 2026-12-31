@@ -34,13 +34,16 @@ export type WatchOptions = {
   since?: number;
 });
 
+/** A single recorded change and its task snapshot. */
 export interface TaskChange {
   /** Identity responsible for this change, or null when unknown. */
-  actor: string | null;
-  revision: number;
-  changed: string;
-  action: 'ad' | 'rm' | 'ed';
-  task: Task;
+  readonly actor: string | null;
+  readonly revision: number;
+
+  /** Change time as an ISO 8601 UTC string with millisecond precision. */
+  readonly changed: string;
+  readonly action: 'ad' | 'rm' | 'ed';
+  readonly task: Task;
 }
 
 /** A scoped batch and the database-wide cursor read in the same transaction. */

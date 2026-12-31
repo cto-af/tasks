@@ -145,6 +145,11 @@ Task objects are read-only snapshots, frozen at runtime. Edits and moves
 return a new snapshot and leave earlier ones unchanged. You can reorder
 result arrays without changing the tasks or their stored order.
 
+The API returns `Task.created` and `TaskChange.changed` as ISO 8601 UTC
+strings with millisecond precision, such as `2026-01-02T03:04:05.006Z`.
+Edits and moves preserve the original creation time. Each change records
+its own timestamp. All `TaskChange` properties are read-only in TypeScript.
+
 ```ts
 import {Tasks} from '@cto.af/tasks';
 
@@ -402,9 +407,9 @@ Terminal output highlights IDs and scopes and dims timestamps. Set
 - `-q, --quiet` suppresses confirmation output from add, move and edit.
 - `t ls --ids` prints one ID per line.
 
-SQLite stores creation times in UTC. Output uses ISO 8601 with the local
-offset for that instant in the computer's current timezone. The default
-database is `tasks/tasks.db` under the data directory from
+SQLite stores creation and change times in UTC. CLI output uses ISO 8601
+with the local offset for that instant in the computer's current timezone.
+The default database is `tasks/tasks.db` under the data directory from
 `envPaths('@cto.af')`. Set `T_DATABASE` to override the file path.
 
 ## Shell completion

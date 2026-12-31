@@ -12,7 +12,10 @@ export interface Task {
   /** Lowercase base36 ID, unique within the current list. */
   readonly id: string;
   readonly cwd: string | null;
+
+  /** Creation time as an ISO 8601 UTC string with millisecond precision. */
   readonly created: string;
+
   readonly description: string;
 }
 
