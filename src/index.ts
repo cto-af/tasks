@@ -128,6 +128,7 @@ export class Tasks implements Disposable {
    * @returns A disposable owner of all list views.
    */
   public static async open(options: TasksOptions = {}): Promise<Tasks> {
+    checkOptions(options, ['file', 'author'], arguments.length > 1);
     const cwd = process.cwd();
     return new Tasks(await openTaskDatabase(options), cwd);
   }
@@ -164,7 +165,7 @@ export class Tasks implements Disposable {
    * @throws If the retention period is invalid.
    */
   public prune(options: PruneOptions = {}): number {
-    checkOptions(options, arguments.length > 1);
+    checkOptions(options, ['days', 'dryRun'], arguments.length > 1);
     const db = this.#db;
     const {days = 30, dryRun = false} = options;
     if (!Number.isSafeInteger(days) || days < 0 || days > 365000) {

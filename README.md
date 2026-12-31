@@ -187,6 +187,10 @@ stops watchers and closes the connection. The connection stays private
 to the `Tasks` instance.
 
 `Tasks.open({file, author})` accepts an optional filename and writer identity.
+Each method rejects unknown option names with a `TypeError`. For example,
+`prune({days: 0, dryrun: true})` fails before deleting history because the
+option is spelled `dryRun`.
+
 Use `databasePath()` to resolve the default filename without opening a connection.
 To preview a 90-day retention period, call
 `tasks.prune({days: 90, dryRun: true})`.

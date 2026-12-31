@@ -48,7 +48,8 @@ export class TaskList extends Query {
    * @param options Optional version guard.
    * @returns The current task snapshot.
    */
-  public get(id: string, options?: VersionOptions): Task {
+  public get(id: string, options: VersionOptions = {}): Task {
+    checkOptions(options, ['ifVersion'], arguments.length > 2);
     return this.#getByNumber(parseId(id), options);
   }
 
@@ -57,8 +58,12 @@ export class TaskList extends Query {
    *
    * @param description Task text.
    * @returns The new task.
+   * @throws If extra arguments are supplied.
    */
   public add(description: string): Task {
+    if (arguments.length > 1) {
+      throw new TypeError('add does not accept options');
+    }
     const text = clean(description);
     return write(this.#db, () => this.#insert(text));
   }
@@ -68,8 +73,12 @@ export class TaskList extends Query {
    *
    * @param descriptions Task texts.
    * @returns New tasks in input order.
+   * @throws If extra arguments are supplied.
    */
   public addMany(descriptions: readonly string[]): Task[] {
+    if (arguments.length > 1) {
+      throw new TypeError('addMany does not accept options');
+    }
     const texts = descriptions.map(clean);
     return write(this.#db, () => texts.map(text => this.#insert(text)));
   }
@@ -85,8 +94,9 @@ export class TaskList extends Query {
   public edit(
     ref: TaskRef,
     description: string,
-    options?: VersionOptions
+    options: VersionOptions = {}
   ): Task {
+    checkOptions(options, ['ifVersion'], arguments.length > 3);
     const text = clean(description);
     return write(this.#db, () => {
       const {id, task} = this.#resolveTarget(
@@ -107,7 +117,8 @@ export class TaskList extends Query {
    * @param options Optional version guard.
    * @returns The task immediately before deletion.
    */
-  public remove(ref: TaskRef, options?: VersionOptions): Task {
+  public remove(ref: TaskRef, options: VersionOptions = {}): Task {
+    checkOptions(options, ['ifVersion'], arguments.length > 2);
     return write(this.#db, () => {
       const {id, task} = this.#resolveTarget(ref, options);
       this.#db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?')
@@ -121,8 +132,12 @@ export class TaskList extends Query {
    *
    * @param refs Task IDs or reviewed snapshots.
    * @returns Deleted tasks in input order.
+   * @throws If extra arguments are supplied.
    */
   public removeMany(refs: readonly TaskRef[]): Task[] {
+    if (arguments.length > 1) {
+      throw new TypeError('removeMany does not accept options');
+    }
     return write(this.#db, () => {
       const statement = this.#db.prepare('DELETE FROM tasks WHERE cwd IS ? AND id = ?');
       return refs.map(ref => {
@@ -142,7 +157,12 @@ export class TaskList extends Query {
    * @returns The task at its destination.
    * @throws If the destination belongs to another Tasks instance.
    */
-  public move(ref: TaskRef, target: TaskList, options?: VersionOptions): Task {
+  public move(
+    ref: TaskRef,
+    target: TaskList,
+    options: VersionOptions = {}
+  ): Task {
+    checkOptions(options, ['ifVersion'], arguments.length > 3);
     if (!(#db in target) || target.#db !== this.#db) {
       throw new Error('Destination belongs to a different Tasks instance');
     }
@@ -166,7 +186,6 @@ export class TaskList extends Query {
   #getByNumber(id: number, options: VersionOptions = {}): Task {
     const db = this.#db;
     const cwd = this.#cwd;
-    checkOptions(options);
     const {ifVersion: expected} = options;
     const task = db.prepare('SELECT * FROM tasks WHERE cwd IS ? AND id = ?').get(cwd, id);
     if (!task) {
@@ -189,7 +208,6 @@ export class TaskList extends Query {
   ): {id: number; task: Task} {
     const db = this.#db;
     const cwd = this.#cwd;
-    checkOptions(options);
     if (typeof ref !== 'object' || !ref) {
       const id = parseId(ref);
       return {id, task: this.#getByNumber(id, options)};

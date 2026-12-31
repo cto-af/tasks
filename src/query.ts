@@ -74,24 +74,8 @@ export class Query implements TaskQuery {
    * @returns Matching tasks.
    */
   public list(options: ListOptions = {}): Task[] {
-    const db = this.#db;
-    const cwd = this.#cwd;
-    checkOptions(options);
-    const {search} = options;
-    const params: (string | null)[] = [];
-    let from = 'tasks';
-    if (search !== undefined) {
-      from += ' JOIN task_search(?) AS matches ON matches.rowid = tasks.rowid';
-      params.push(search);
-    }
-    if (cwd !== undefined) {
-      from += ' WHERE tasks.cwd IS ?';
-      params.push(cwd);
-    }
-    const query = db.prepare(`
-      SELECT tasks.* FROM ${from} ORDER BY tasks.created, tasks.rowid
-    `);
-    return query.all(...params).map(taskFromRow);
+    checkOptions(options, ['search'], arguments.length > 1);
+    return this.#list(options.search);
   }
 
   /**
@@ -100,9 +84,10 @@ export class Query implements TaskQuery {
    * @param options Optional full-text filter.
    * @returns Matching tasks and a cursor for subsequent changes.
    */
-  public snapshot(options?: ListOptions): TaskSnapshot {
+  public snapshot(options: ListOptions = {}): TaskSnapshot {
+    checkOptions(options, ['search'], arguments.length > 1);
     return withRevision(this.#db, head => ({
-      tasks: this.list(options),
+      tasks: this.#list(options.search),
       revision: head,
     }));
   }
@@ -124,7 +109,7 @@ export class Query implements TaskQuery {
    * @returns Changes in revision order.
    */
   public changes(options: ChangesOptions = {}): TaskChange[] {
-    checkOptions(options);
+    checkOptions(options, ['since'], arguments.length > 1);
     return this.#readBatch(options).events;
   }
 
@@ -135,11 +120,34 @@ export class Query implements TaskQuery {
    * @returns A stream of changes for this list.
    */
   public watch(options: WatchOptions = {}): AsyncGenerator<TaskChange> {
-    checkOptions(options);
+    checkOptions(
+      options,
+      ['initial', 'since', 'poll', 'signal', 'onReady'],
+      arguments.length > 1
+    );
     const signal = options.signal ?
       AbortSignal.any([this.#closed, options.signal]) :
       this.#closed;
     return this.#watch(options, signal);
+  }
+
+  #list(search?: string): Task[] {
+    const db = this.#db;
+    const cwd = this.#cwd;
+    const params: (string | null)[] = [];
+    let from = 'tasks';
+    if (search !== undefined) {
+      from += ' JOIN task_search(?) AS matches ON matches.rowid = tasks.rowid';
+      params.push(search);
+    }
+    if (cwd !== undefined) {
+      from += ' WHERE tasks.cwd IS ?';
+      params.push(cwd);
+    }
+    const query = db.prepare(`
+      SELECT tasks.* FROM ${from} ORDER BY tasks.created, tasks.rowid
+    `);
+    return query.all(...params).map(taskFromRow);
   }
 
   async *#watch(

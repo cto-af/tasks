@@ -249,7 +249,7 @@ test('a concurrent commit during snapshot is delivered exactly once on resume', 
   assert.deepEqual(result, {tasks: [before], revision: 1});
   assert.equal(reader.isTransaction, false);
   const options = {since: result.revision, signal: t.signal};
-  const events = global.changes(options);
+  const events = global.changes({since: options.since});
   assert.equal(events.length, 1);
   assert.equal(events[0]?.task.description, 'after');
   const stream = global.watch(options);

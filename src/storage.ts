@@ -136,12 +136,22 @@ function initialize(db: DB): void {
  * Reject positional arguments before silently ignoring a guard or dry run.
  *
  * @param options Named options supplied by the caller.
+ * @param allowed Recognized option names for this operation.
  * @param extra Whether unexpected arguments were supplied.
  * @throws If options are invalid.
  */
-export function checkOptions(options: object, extra = false): void {
+export function checkOptions<T extends object>(
+  options: T,
+  allowed: readonly (keyof T)[],
+  extra = false
+): void {
   if (extra || !options || typeof options !== 'object' || Array.isArray(options)) {
     throw new TypeError('Expected a named options object');
+  }
+  for (const key of Reflect.ownKeys(options)) {
+    if (!allowed.some(name => name === key)) {
+      throw new TypeError(`Unknown option: ${String(key)}`);
+    }
   }
 }
 
@@ -175,7 +185,6 @@ export function write<T>(db: DB, action: () => T): T {
 export async function openTaskDatabase(
   options: TasksOptions = {}
 ): Promise<sqlite.DatabaseSync> {
-  checkOptions(options, arguments.length > 1);
   const {
     file = databasePath(),
     author = process.env.T_AUTHOR || process.env.USER,

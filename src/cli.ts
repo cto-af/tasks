@@ -102,6 +102,14 @@ export function createProgram(options: ProgramOptions = {}): Command {
     batch?: boolean;
   }
 
+  function openWriter({author}: View): Promise<Tasks> {
+    return Tasks.open(author === undefined ? {} : {author});
+  }
+
+  function versionGuard({ifVersion}: View): {ifVersion?: string} {
+    return ifVersion === undefined ? {} : {ifVersion};
+  }
+
   function display(
     tasks: Task[],
     opts: View,
@@ -193,7 +201,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .action(async (opts: View & {since?: number}) => {
       using tasks = await Tasks.open();
       const view = await queryScope(tasks, opts);
-      for (const change of view.changes(opts)) {
+      const {since} = opts;
+      for (const change of view.changes(since === undefined ? {} : {since})) {
         if (!stdout.write(changeRecord(change, opts))) {
           await once(stdout, 'drain');
         }
@@ -229,7 +238,9 @@ export function createProgram(options: ProgramOptions = {}): Command {
       stdout.once('close', stop);
       try {
         const stream = view.watch({
-          ...opts,
+          poll: opts.poll,
+          initial: opts.initial ?? false,
+          ...(opts.since === undefined ? {} : {since: opts.since}),
           signal,
           onReady: () => options.onWatchReady?.(),
         });
@@ -254,7 +265,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .action(async (opts: {days: string; dryRun?: boolean}) => {
       using tasks = await Tasks.open();
       const days = /^\d+$/u.test(opts.days) ? Number(opts.days) : NaN;
-      printLine(String(tasks.prune({...opts, days})));
+      printLine(String(tasks.prune({days, dryRun: opts.dryRun ?? false})));
     });
 
   program.command('revision')
@@ -332,7 +343,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
 
   async function createTasks(opts: View, text: string): Promise<void> {
     const descriptions = opts.batch ? parseBatch(text) : undefined;
-    using tasks = await Tasks.open(opts);
+    using tasks = await openWriter(opts);
     const view = await scope(tasks, opts);
     const created = descriptions ?
       view.addMany(descriptions) :
@@ -357,14 +368,14 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(jsonOption)
     .addOption(versionOption)
     .action(async (values: string[], opts: View) => {
-      using tasks = await Tasks.open(opts);
+      using tasks = await openWriter(opts);
       const view = await scope(tasks, opts);
       if (opts.ifVersion !== undefined && values.length !== 1) {
         throw new Error('--if-version requires exactly one task ID');
       }
       const [first] = values;
       const removed = values.length === 1 && first !== undefined ?
-        [view.remove(first, opts)] :
+        [view.remove(first, versionGuard(opts))] :
         view.removeMany(values);
       confirm(opts, removed);
     });
@@ -388,9 +399,9 @@ export function createProgram(options: ProgramOptions = {}): Command {
         await createTasks(opts, await openEditor('', streams));
         return;
       }
-      using tasks = await Tasks.open(opts);
+      using tasks = await openWriter(opts);
       const view = await scope(tasks, opts);
-      const task = view.get(value, opts);
+      const task = view.get(value, versionGuard(opts));
       const description = text ?? await openEditor(task.description, streams);
       const updated = view.edit(task, description);
       confirm(opts, [updated]);
@@ -402,10 +413,10 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(jsonOption)
     .addOption(versionOption)
     .action(async (value: string, dir: string, opts: View) => {
-      using tasks = await Tasks.open(opts);
+      using tasks = await openWriter(opts);
       const view = await scope(tasks, opts);
       const target = await tasks.directory(dir);
-      const next = view.move(value, target, opts);
+      const next = view.move(value, target, versionGuard(opts));
       confirm(opts, [next], true);
     });
 

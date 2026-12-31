@@ -352,6 +352,52 @@ test('task errors expose scope, versions and recovery details', async () => {
   });
 });
 
+test('unknown options cannot bypass version checks or prune history', async () => {
+  using tasks = await Tasks.open({file: ':memory:'});
+  const view = tasks.current;
+  const task = view.add('preserve me');
+  const history = tasks.all.changes();
+  const typo = {days: 0, dryrun: true};
+  assert.throws(() => tasks.prune(typo), {
+    name: 'TypeError',
+    message: 'Unknown option: dryrun',
+  });
+
+  // Even a valid snapshot or a no-op move must not hide a misspelled guard.
+  const bad = {ifVersion: task.version, ifVerison: 'stale'};
+  const error = {name: 'TypeError', message: 'Unknown option: ifVerison'};
+  assert.throws(() => view.get(task.id, bad), error);
+  assert.throws(() => view.edit(task, 'overwrite', bad), error);
+  assert.throws(() => view.move(task.id, view, bad), error);
+  assert.throws(() => view.move(task, tasks.global, bad), error);
+  assert.throws(() => view.remove(task.id, bad), error);
+  // @ts-expect-error JavaScript callers may supply the wrong guard name.
+  assert.throws(() => view.remove(task.id, {version: 'stale'}), /Unknown option: version/u);
+  // @ts-expect-error Additions cannot take per-task author overrides.
+  assert.throws(() => view.add('extra', {author: 'bob'}), TypeError);
+  // @ts-expect-error Batch additions do not accept options either.
+  assert.throws(() => view.addMany(['extra'], {author: 'bob'}), TypeError);
+  // @ts-expect-error Batch guards must be passed as snapshots.
+  assert.throws(() => view.removeMany([task.id], bad), TypeError);
+  assert.deepEqual(tasks.all.list(), [task]);
+  assert.deepEqual(tasks.all.changes(), history);
+  assert.equal(tasks.revision(), 1);
+});
+
+test('each API accepts only its own named options', async () => {
+  const options = {file: ':memory:', writer: 'alice'};
+  await assert.rejects(Tasks.open(options), /Unknown option: writer/u);
+  using tasks = await Tasks.open({file: ':memory:'});
+  const view = tasks.all;
+  const search = {search: 'example', limit: 10};
+  assert.throws(() => view.list(search), /Unknown option: limit/u);
+  assert.throws(() => view.snapshot(search), /Unknown option: limit/u);
+  const replay = {since: 0, poll: 10};
+  assert.throws(() => view.changes(replay), /Unknown option: poll/u);
+  const watch = {since: 0, timeout: 1000};
+  assert.throws(() => view.watch(watch), /Unknown option: timeout/u);
+});
+
 test('named options preserve guards and reject obsolete positional calls', async t => {
   await fixture(t);
   using tasks = await Tasks.open({author: 'alice'});
@@ -459,10 +505,10 @@ test('batch removal accepts mixed references and rolls back on conflicts', async
 test('scoped watch shares its in-memory database and leaves it open', {timeout: 3000}, async t => {
   using tasks = await Tasks.open({file: ':memory:'});
   const task = tasks.global.add('parser');
-  const options = {since: 0, poll: 5, signal: t.signal};
-  const stream = tasks.global.watch(options);
+  const since = 0;
+  const stream = tasks.global.watch({since, poll: 5, signal: t.signal});
   const replay = await stream.next();
-  assert.deepEqual(replay.value, tasks.global.changes(options)[0]);
+  assert.deepEqual(replay.value, tasks.global.changes({since})[0]);
   tasks.current.add('unrelated');
   const updated = tasks.global.edit(task, 'revised parser');
   const live = await stream.next();
