@@ -8,6 +8,8 @@ import {
   label,
   listWrapper,
   localTime,
+  markdownCode,
+  markdownTask,
   milliseconds,
   parseBatch,
   parseRevision,
@@ -67,6 +69,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .conflicts(['global', 'directory']);
   const longOption = new Option('-l, --long', 'include timestamps, authors and full text');
   const jsonOption = new Option('-j, --json', 'print JSON');
+  const markdownOption = new Option('-m, --markdown', 'print Markdown')
+    .conflicts(['json', 'ids']);
   const versionOption = new Option('--if-version <version>', 'require the version from task JSON');
   const authorOption = new Option('--author <name>', 'identify the writer (default T_AUTHOR or USER)');
   const quietOption = new Option('-q, --quiet', 'suppress the allocated ID');
@@ -96,6 +100,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
     ids?: boolean;
     null?: boolean;
     json?: boolean;
+    markdown?: boolean;
+    removed?: boolean;
     quiet?: boolean;
     ifVersion?: string;
     author?: string;
@@ -116,7 +122,6 @@ export function createProgram(options: ProgramOptions = {}): Command {
     single = false,
     wrap?: (prefix: string, description: string) => string
   ): void {
-    let zone: string | undefined;
     if (opts.json) {
       const jsonZone = Temporal.Now.timeZoneId();
       const rows = tasks.map(task => ({
@@ -126,6 +131,15 @@ export function createProgram(options: ProgramOptions = {}): Command {
       printLine(JSON.stringify(single ? rows[0] : rows));
       return;
     }
+    if (opts.markdown) {
+      const zone = opts.long ? Temporal.Now.timeZoneId() : undefined;
+      const settings = {...opts, zone};
+      for (const task of tasks) {
+        printLine(markdownTask(task, settings));
+      }
+      return;
+    }
+    let zone: string | undefined;
     for (const {id, cwd, created, author, description} of tasks) {
       if (opts.ids) {
         printLine(id);
@@ -154,7 +168,8 @@ export function createProgram(options: ProgramOptions = {}): Command {
   async function query(opts: View, search?: string): Promise<void> {
     using tasks = await Tasks.open();
     const view = await queryScope(tasks, opts);
-    const wrap = search === undefined && !opts.json && !opts.ids &&
+    const wrap = search === undefined && !opts.json &&
+      !opts.markdown && !opts.ids &&
       stdout.isTTY && stdout.columns ?
       await listWrapper(stdout.columns) :
       undefined;
@@ -178,6 +193,10 @@ export function createProgram(options: ProgramOptions = {}): Command {
         revision: change.revision,
       }) + end;
     }
+    if (opts.markdown) {
+      const zone = opts.long ? Temporal.Now.timeZoneId() : undefined;
+      return markdownTask(task, {...opts, zone}, change) + end;
+    }
     const fields = [formatId(task.id, opts.null), action];
     if (opts.long) {
       const created = localTime(task.created, Temporal.Now.timeZoneId());
@@ -192,6 +211,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       .addOption(allOption)
       .option('-l, --long', 'include timestamps, actors and full text')
       .addOption(jsonOption)
+      .addOption(markdownOption)
       .option('-0, --null', 'terminate records with a NUL byte')
       .option('--since <revision>', 'start after this revision', parseRevision);
   }
@@ -280,9 +300,11 @@ export function createProgram(options: ProgramOptions = {}): Command {
   program.command('which')
     .description('Print the SQLite database path')
     .addOption(jsonOption)
+    .addOption(markdownOption)
     .action((opts: View) => {
       const file = databasePath();
-      printLine(opts.json ? JSON.stringify(file) : file);
+      const text = opts.markdown ? markdownCode(file) : file;
+      printLine(opts.json ? JSON.stringify(file) : text);
     });
 
   program.command('completions')
@@ -302,6 +324,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(allOption)
     .addOption(longOption)
     .addOption(jsonOption)
+    .addOption(markdownOption)
     .action((opts: View) => query(opts));
 
   taskCommand('find <query>')
@@ -309,6 +332,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(allOption)
     .addOption(longOption)
     .addOption(jsonOption)
+    .addOption(markdownOption)
     .action(async (text: string, opts: View) => {
       await query(opts, text);
     });
@@ -323,6 +347,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
 
   taskCommand('show <id>').description('Show a full task')
     .addOption(jsonOption)
+    .addOption(markdownOption)
     .action(async (value: string, opts: View) => {
       using tasks = await Tasks.open();
       const view = await scope(tasks, opts);
@@ -334,7 +359,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     if (opts.quiet) {
       return;
     }
-    if (opts.json) {
+    if (opts.json || opts.markdown) {
       display(tasks, opts, !opts.batch && tasks.length === 1);
     } else if (printId) {
       for (const task of tasks) {
@@ -360,6 +385,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(authorOption)
     .addOption(quietOption)
     .addOption(jsonOption)
+    .addOption(markdownOption)
     .action(async (text: string | undefined, opts: View) => {
       await createTasks(opts, text ?? await readText(stdin));
     });
@@ -371,6 +397,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .description('Remove tasks (also rm or d)')
     .addOption(authorOption)
     .addOption(jsonOption)
+    .addOption(markdownOption)
     .addOption(versionOption)
     .action(async (values: string[], opts: View) => {
       using tasks = await openWriter(opts);
@@ -382,7 +409,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
       const removed = values.length === 1 && first !== undefined ?
         [view.remove(first, versionGuard(opts))] :
         view.removeMany(values);
-      confirm(opts, removed);
+      confirm({...opts, removed: true}, removed);
     });
 
   taskCommand('edit [id] [description]')
@@ -390,6 +417,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(authorOption)
     .addOption(quietOption)
     .addOption(jsonOption)
+    .addOption(markdownOption)
     .addOption(versionOption)
     .action(async (
       value: string | undefined,
@@ -416,6 +444,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(authorOption)
     .addOption(quietOption)
     .addOption(jsonOption)
+    .addOption(markdownOption)
     .addOption(versionOption)
     .action(async (value: string, dir: string, opts: View) => {
       using tasks = await openWriter(opts);

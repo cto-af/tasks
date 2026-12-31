@@ -1,4 +1,4 @@
-import type {TaskList, TaskQuery, Tasks} from './index.js';
+import type {Task, TaskChange, TaskList, TaskQuery, Tasks} from './index.js';
 import {InvalidArgumentError} from 'commander';
 import type {Writable} from 'node:stream';
 import {homedir} from 'node:os';
@@ -78,6 +78,59 @@ export function localTime(created: string, zone: string): string {
   return Temporal.Instant.from(created)
     .toZonedDateTimeISO(zone)
     .toString({timeZoneName: 'never', fractionalSecondDigits: 0});
+}
+
+/**
+ * Quote paths and metadata as Markdown code, including embedded backticks.
+ *
+ * @param text Literal content.
+ * @returns An inline code span.
+ */
+export function markdownCode(text: string): string {
+  let width = 1;
+  for (const [ticks] of text.matchAll(/`+/gu)) {
+    width = Math.max(width, ticks.length + 1);
+  }
+  const fence = '`'.repeat(width);
+  const pad = fence.length > 1 ? ' ' : '';
+  return fence + pad + text + pad + fence;
+}
+
+/**
+ * Render a full task as one Markdown checklist item.
+ *
+ * @param task Task snapshot.
+ * @param options Output settings.
+ * @param options.all Include the scope.
+ * @param options.removed Mark deleted tasks as checked.
+ * @param options.zone Include the timestamp and author or actor in long mode.
+ * @param change Event metadata for change streams.
+ * @returns One line without its record terminator.
+ */
+export function markdownTask(
+  task: Task,
+  options: {all?: boolean; removed?: boolean; zone?: string | undefined},
+  change?: TaskChange
+): string {
+  const done = options.removed || change?.action === 'rm';
+  const fields = [done ? '- [x]' : '- [ ]', markdownCode(task.id)];
+  if (change) {
+    fields.push(`**${change.action}**`);
+  }
+  if (options.all) {
+    fields.push(markdownCode(label(task.cwd)));
+  }
+  if (options.zone) {
+    const author = change ? change.actor : task.author;
+    fields.push(markdownCode(localTime(task.created, options.zone)), markdownCode(author ?? '-'));
+  }
+  const text = task.description
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replace(/[\\`*_[\]~|]/gu, '\\$&')
+    .replace(/\r\n?|\n/gu, '<br>');
+  return [...fields, text].join(' ');
 }
 
 /**

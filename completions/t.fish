@@ -1,6 +1,6 @@
 function __cto_tasks_complete
     set -l tokens (commandline -opc)
-    argparse g/global C/directory= q/quiet j/json a/all l/long 0/null batch days= dry-run initial since= timeout= poll= author= if-version= ids h/help -- $tokens[2..-1]
+    argparse g/global C/directory= q/quiet j/json m/markdown a/all l/long 0/null batch days= dry-run initial since= timeout= poll= author= if-version= ids h/help -- $tokens[2..-1]
     or return
 
     if not set -q argv[1]
@@ -43,6 +43,7 @@ complete -c t -f -a '(__cto_tasks_complete)'
 complete -c t -n '__cto_tasks_command list ls find changes watch count show add a edit del done rm d mv' -s C -l directory -x -a '(__fish_complete_directories)' -d 'Select a directory'
 complete -c t -n '__cto_tasks_command list ls find changes watch count show add a edit del done rm d mv' -s g -l global -d 'Use the global list'
 complete -c t -n '__cto_tasks_command list ls find changes watch show add a edit del done rm d mv which' -s j -l json -d 'Print JSON'
+complete -c t -n '__cto_tasks_command list ls find changes watch show add a edit del done rm d mv which' -s m -l markdown -d 'Print Markdown'
 complete -c t -n '__cto_tasks_command add a edit mv' -s q -l quiet -d 'Suppress confirmation output'
 complete -c t -n '__cto_tasks_command list ls find count changes watch' -s a -l all -d 'Include all lists'
 complete -c t -n '__cto_tasks_command list ls find changes watch' -s l -l long -d 'Show timestamps, authors or actors, and full descriptions'

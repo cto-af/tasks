@@ -196,6 +196,37 @@ test('which resolves the database path without creating it', async t => {
   assert.equal(await run(['which']), ':memory:');
 });
 
+test('Markdown renders full task checklists and guarded output formats', async t => {
+  const {file} = await fixture(t);
+  assert.equal(await run(['which', '-m']), `\`${file}\``);
+  assert.equal(await run(['ls', '--markdown']), '');
+  await assert.rejects(run(['add', '-jm', 'invalid']), /cannot be used/u);
+  await assert.rejects(run(['ls', '-m', '--ids']), /cannot be used/u);
+  const text = 'Review *docs* & <tags>\n- [ ] nested';
+  const item = '- [ ] `0` Review \\*docs\\* &amp; &lt;tags&gt;<br>- \\[ \\] nested';
+  assert.equal(await run(['a', '-m', text]), item);
+  assert.equal(await run(['-m']), item);
+  assert.equal(await run(['find', '--markdown', 'docs']), item);
+  assert.equal(await run(['edit', '-m', '0', 'updated']), '- [ ] `0` updated');
+  assert.equal(await run(['d', '-m', '0']), '- [x] `0` updated');
+  assert.equal(await run(['changes', '-m0', '--since', '1']), '- [ ] `0` **ed** updated\0- [x] `0` **rm** updated\0');
+});
+
+test('Markdown includes scope, creation time and author or actor', async t => {
+  await fixture(t);
+  await run(['add', '-g', '--author', 'a`b', 'first']);
+  await run(['edit', '-g', '--author', 'alice', '0', 'second']);
+  const {created} = JSON.parse(await run(['show', '-gj', '0']));
+  const item = `- [ ] \`0\` \`[global]\` \`${created}\` \`\` a\`b \`\` second`;
+  assert.equal(await run(['ls', '-alm']), item);
+  assert.equal(await run(['show', '-gm', '0']), item);
+  const event = `- [ ] \`0\` **ed** \`[global]\` \`${created}\` \`alice\` second`;
+  assert.equal(await run(['changes', '-alm', '--since', '1']), event);
+  assert.equal(await run(['watch', '-am', '--initial', '--timeout', '50']), '- [ ] `0` **ad** `[global]` second');
+  await run(['add', '--author', ' ', 'anonymous']);
+  assert.match(await run(['ls', '-ml']), /`-` anonymous$/u);
+});
+
 test('compact and ID-only lists skip timestamp conversion', async t => {
   await fixture(t);
   await run(['add', 'example']);
@@ -718,6 +749,7 @@ test('terminal lists wrap single-line text under the description', async t => {
   }
   const expected = ' 0  one two\n    three four\n    five\n 1  abcdefghij\n    klm\n 2  one two three four …\n';
   assert.equal(await render('ls'), expected);
+  assert.equal(await render('ls', '-m'), `${await run(['ls', '-m'])}\n`);
   assert.equal(await render(), expected);
   assert.equal(await render('list'), expected);
   assert.equal(await render('find', 'five'), ' 0  one two three four five\n');

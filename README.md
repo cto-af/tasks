@@ -111,6 +111,22 @@ With `-j`, add, edit, move and delete print the same task object as
 its last state before a deletion. Deleting multiple tasks prints a JSON
 array in argument order. A failed transaction prints no results.
 
+## Markdown output
+
+Use `-m` or `--markdown` on any command that accepts `--json`. For example,
+`t ls -m > tasks.md` exports the current list as a Markdown checklist.
+
+```markdown
+- [ ] `0` Review the parser
+- [ ] `1` Update the release notes
+```
+
+Descriptions are literal text. Line breaks become `<br>` so multiline tasks
+stay in one item. Use `-a` to include scopes and `-l` for timestamps and
+authors or change actors. `show` includes both by default. Deletions print
+checked items. Changes and watch include the action, and `which` prints
+the path as inline code. Markdown conflicts with `--json` and `--ids`.
+
 ## Conditional changes
 
 Task JSON from `show`, `list`, `find`, `changes` and `watch` includes an immutable
@@ -391,7 +407,7 @@ With no command, options apply to `list`, so `t -lg` works like `t ls -lg`.
 Use `t <command> --help` to see its options.
 
 Terminal output highlights IDs and scopes and dims timestamps. Set
-`NO_COLOR=1` to disable styling. Pipes, JSON and `--ids` stay plain.
+`NO_COLOR=1` to disable styling. Pipes, JSON, Markdown and `--ids` omit terminal styling.
 
 - `-g, --global` selects the global list from any directory.
 - `-C, --directory <path>` selects a different working directory.
