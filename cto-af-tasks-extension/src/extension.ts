@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import {openSource} from './source';
+import {findTask} from './find';
 import {sendTask} from './handoff';
 import {Unread} from './unread';
 import {TaskEditors, explain} from './editor';
@@ -61,6 +62,12 @@ export async function activate(context: vscode.ExtensionContext) {
         vscode.workspace.registerFileSystemProvider('cto-af-task', editors, {isCaseSensitive: true}),
         vscode.workspace.onDidChangeWorkspaceFolders(() => projects.reload()),
         command('fromSelection', () => editors.fromSelection()),
+        command('find', async () => {
+            const row = await findTask(projects);
+            if (row) {
+                await view.reveal(projects.currentRow(row), {select: true, focus: true});
+            }
+        }),
         command('refresh', () => projects.reload()),
         command<Project>('add', async item => {
             const project = await projects.chooseProject(item);

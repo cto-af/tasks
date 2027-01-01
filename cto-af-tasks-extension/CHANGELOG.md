@@ -2,6 +2,7 @@
 
 ## 0.0.1
 
+- Find tasks across workspace folders with FTS5 and reveal a match in the sidebar.
 - Show live project tasks and an unread badge in the Activity Bar with support for multi-root workspaces.
 - Add and edit multiline tasks, and check them off from the sidebar.
 - Prepare task prompts for active Codex, Claude Code and GitHub Copilot extensions.

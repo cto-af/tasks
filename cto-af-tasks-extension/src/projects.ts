@@ -135,6 +135,32 @@ export class Projects implements vscode.TreeDataProvider<Item>, vscode.Disposabl
         return this.roots.length === 1 ? this.roots[0].items : this.roots;
     }
 
+    getParent(item: Item): Project | undefined {
+        return this.roots.length > 1 && 'task' in item ? item.project : undefined;
+    }
+
+    find(query: string): Row[] {
+        return this.roots.flatMap(project =>
+            project.list.find(query).map(task => ({project, task})));
+    }
+
+    // A watcher may have replaced the rows or not yet seen a new match.
+    currentRow({project, task}: Row): Row {
+        const root = this.resolve(project);
+        const current = root.list.get(task.id, {ifVersion: task.version});
+        const match = () => root.items.find(row => row.task.uuid === current.uuid && row.task.version === current.version);
+        const row = match();
+        if (row) {
+            return row;
+        }
+        this.refresh(root);
+        const refreshed = match();
+        if (!refreshed) {
+            throw new Error('This task changed. Search again.');
+        }
+        return refreshed;
+    }
+
     getTreeItem(item: Item): vscode.TreeItem {
         if (!('task' in item)) {
             const state = this.unread.isCollapsed(item)

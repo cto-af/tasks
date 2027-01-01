@@ -66,6 +66,12 @@
         "icon": "$(add)"
       },
       {
+        "command": "cto-af-tasks-extension.find",
+        "title": "Find Task",
+        "category": "Project Tasks",
+        "icon": "$(search)"
+      },
+      {
         "command": "cto-af-tasks-extension.refresh",
         "title": "Refresh",
         "category": "Project Tasks",
@@ -116,9 +122,14 @@
           "group": "navigation@1"
         },
         {
-          "command": "cto-af-tasks-extension.refresh",
+          "command": "cto-af-tasks-extension.find",
           "when": "view == ctoAfTasks.list",
           "group": "navigation@2"
+        },
+        {
+          "command": "cto-af-tasks-extension.refresh",
+          "when": "view == ctoAfTasks.list",
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [

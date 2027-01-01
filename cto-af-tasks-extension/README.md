@@ -11,6 +11,9 @@ folders show their unread count and keep it on the badge until expanded.
 Unread counts survive restarts. Existing tasks on first use and tasks you
 add in this sidebar start as read.
 
+- **Find Task** with the magnifying glass or the Command Palette. Search all
+  open workspace folders with an FTS5 query such as `parser OR lexer` or
+  `test*`. Select a result to reveal it in the sidebar.
 - **Add** with **+** or press **⌃⌘T** on macOS or **Shift+Alt+T** on
   Windows and Linux from anywhere in VS Code. Type your task and save.
   Hover over **+** to see your current shortcut.

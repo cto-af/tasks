@@ -3,6 +3,7 @@ import {mkdir} from 'node:fs/promises';
 import * as path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import * as vscode from 'vscode';
+import {findTask} from '../find';
 import {openSource, sourceLocation} from '../source';
 import {Tasks} from '@cto.af/tasks';
 import {activeAgents, chooseAssistant, currentPrompt, destination, offerCopy, pasteCodexDraft} from '../handoff';
@@ -354,6 +355,46 @@ suite('Project Tasks', () => {
         assert.equal(projects.getTreeItem(restored.items[1]).description, 'New');
         assert.equal(projects.getTreeItem(restored).description, '2');
         await projects.reload([root]);
+    });
+
+    test('find workspace tasks with FTS5 and reveal the correct folder despite duplicate IDs', async () => {
+        const dir = path.join(root.uri.fsPath, 'search');
+        await mkdir(dir);
+        const first = await owner.directory(root.uri.fsPath);
+        const second = await owner.directory(dir);
+        const local = first.add('parser');
+        const other = second.add('review\nlexer');
+        const global = owner.global.add('parser');
+        await projects.reload([root, {name: 'search', index: 1, uri: vscode.Uri.file(dir)}]);
+        const picker = vscode.window.createQuickPick<vscode.QuickPickItem & {row: Row}>();
+        try {
+            const result = findTask(projects, picker);
+            picker.value = 'parser OR';
+            await waitFor(() => picker.title !== 'Find Task');
+            assert.equal(picker.items.length, 0);
+            assert.match(picker.title!, /error|syntax/i);
+            picker.value = 'parser OR lex*';
+            await waitFor(() => picker.items.length === 2);
+            assert.deepEqual(picker.items.map(item => item.description), [root.name + ' · 0', 'search · 0']);
+            assert.equal(picker.items[1].label, 'review lexer');
+            picker.value = 'lex*';
+            await waitFor(() => picker.activeItems[0]?.row.task.uuid === other.uuid);
+            await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+            const selected = await result;
+            assert.ok(selected);
+            assert.equal(selected.task.uuid, other.uuid);
+            projects.refresh(selected.project);
+            await view.reveal(projects.currentRow(selected), {select: true, focus: true});
+            await waitFor(() => (view.selection[0] as Row)?.task?.uuid === other.uuid);
+            second.remove(other);
+            second.add('replacement');
+            assert.throws(() => projects.currentRow(selected), {name: 'VersionConflictError'});
+        } finally {
+            picker.dispose();
+            first.remove(local);
+            owner.global.remove(global);
+            await projects.reload([root]);
+        }
     });
 
     test('group roots and stop watching removed folders', async () => {
