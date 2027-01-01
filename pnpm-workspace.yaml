@@ -1,3 +1,6 @@
+packages:
+  - cto-af-tasks-extension/
+linkWorkspacePackages: true
 minimumReleaseAgeExclude:
   - eslint-plugin-jsdoc@65.10.4
   - minimatch@11.0.28
@@ -9,3 +12,6 @@ overrides:
   glob: ~15.0.16
 patchedDependencies:
   typedoc@0.28.20: patches/typedoc.patch
+
+allowBuilds:
+  esbuild: false

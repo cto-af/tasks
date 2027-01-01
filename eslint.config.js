@@ -7,7 +7,7 @@ import markdown from '@cto.af/eslint-config/markdown.js';
 import ts from '@cto.af/eslint-config/ts.js';
 
 export default defineConfig(
-  globalIgnores(['.build/**', 'lib/**', 'docs/**', 'benchmarks/results.json']),
+  globalIgnores(['cto-af-tasks-extension/**', '.build/**', 'lib/**', 'docs/**', 'benchmarks/results.json']),
   es6,
   ts,
   jsdoc,

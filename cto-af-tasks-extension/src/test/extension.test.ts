@@ -1,0 +1,234 @@
+import * as assert from 'node:assert/strict';
+import {mkdir} from 'node:fs/promises';
+import * as path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import * as vscode from 'vscode';
+import {Tasks} from '@cto.af/tasks';
+import {activeAgents, currentPrompt, destination} from '../handoff';
+import type {Projects, Row, Project, Item} from '../projects';
+
+async function waitFor(condition: () => boolean) {
+    for (let i = 0; i < 100; ++i) {
+        if (condition()) {
+            return;
+        }
+        await delay(50);
+    }
+    assert.fail('Timed out waiting for the sidebar');
+}
+
+suite('Project Tasks', () => {
+    let projects: Projects;
+    let view: vscode.TreeView<Item>;
+    let setFocus: (focused: boolean) => void;
+    let changeExpansion: (item: Item, collapsed: boolean) => void;
+    let owner: Tasks;
+    let root: vscode.WorkspaceFolder;
+    const rows = () => projects.getChildren() as Row[];
+    const execute = (action: string, ...args: unknown[]) =>
+        vscode.commands.executeCommand('cto-af-tasks-extension.' + action, ...args);
+
+    suiteSetup(async () => {
+        assert.ok(process.env.T_DATABASE?.includes('tasks-sidebar-'));
+        root = vscode.workspace.workspaceFolders![0];
+        owner = await Tasks.open();
+        const extension = vscode.extensions.getExtension<{
+            projects: Projects;
+            view: vscode.TreeView<Item>;
+            setFocus: typeof setFocus;
+            changeExpansion: typeof changeExpansion;
+        }>('cto-af.cto-af-tasks-extension');
+        assert.ok(extension);
+        ({projects, view, setFocus, changeExpansion} = await extension.activate());
+        await vscode.commands.executeCommand('ctoAfTasks.list.focus');
+    });
+
+    suiteTeardown(() => owner?.close());
+
+    test('save a multiline task, edit it, and complete it', async () => {
+        await execute('add');
+        const editor = vscode.window.activeTextEditor!;
+        assert.equal(editor.document.uri.scheme, 'cto-af-task');
+        await editor.edit(change => change.insert(new vscode.Position(0, 0), 'First\nSecond'));
+        assert.ok(await editor.document.save());
+        const list = await owner.directory(root.uri.fsPath);
+        assert.equal(list.get('0').description, 'First\nSecond');
+        assert.equal(projects.getTreeItem(rows()[0]).checkboxState, vscode.TreeItemCheckboxState.Unchecked);
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        await execute('edit', rows()[0]);
+        const edit = vscode.window.activeTextEditor!;
+        assert.equal(edit.document.getText(), 'First\nSecond');
+        await execute('refresh');
+        await edit.edit(change => change.insert(new vscode.Position(1, 6), '!'));
+        assert.ok(await edit.document.save());
+        assert.equal(list.get('0').description, 'First\nSecond!');
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        await execute('done', rows()[0]);
+        assert.equal(list.count(), 0);
+        assert.equal(rows().length, 0);
+    });
+
+    test('watch external changes, exclude global tasks and protect reused IDs', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        owner.global.add('hidden');
+        const original = list.add('external');
+        await waitFor(() => rows()[0]?.task.uuid === original.uuid);
+        const stale = rows()[0];
+        list.edit(original, 'changed');
+        await waitFor(() => rows()[0]?.task.description === 'changed');
+        list.remove(original.id);
+        const replacement = list.add('replacement');
+        await waitFor(() => rows()[0]?.task.uuid === replacement.uuid);
+        await execute('done', stale);
+        assert.equal(list.get(original.id).uuid, replacement.uuid);
+        assert.equal(rows().length, 1);
+        list.remove(replacement);
+        await waitFor(() => rows().length === 0);
+    });
+
+    test('reject blank or stale saves without overwriting a concurrent edit', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        const original = list.add('original');
+        await execute('refresh');
+        await execute('edit', rows()[0]);
+        const uri = vscode.window.activeTextEditor!.document.uri;
+        await assert.rejects(async () => vscode.workspace.fs.writeFile(uri, Buffer.from('  ')));
+        const changed = list.edit(original, 'external edit');
+        await assert.rejects(async () => vscode.workspace.fs.writeFile(uri, Buffer.from('stale edit')));
+        assert.equal(list.get(original.id).description, 'external edit');
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        list.remove(changed);
+    });
+
+    test('badge counts unseen additions and clears when Tasks is viewed', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        await vscode.commands.executeCommand('workbench.view.explorer');
+        await waitFor(() => !view.visible);
+        await execute('add');
+        const editor = vscode.window.activeTextEditor!;
+        await editor.edit(change => change.insert(new vscode.Position(0, 0), 'local'));
+        assert.ok(await editor.document.save());
+        assert.equal(view.badge?.value ?? 0, 0);
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        list.remove('0');
+        await waitFor(() => !view.visible && rows().length === 0);
+        const [first, second] = list.addMany(['first unread', 'second unread']);
+        await waitFor(() => view.badge?.value === 2);
+        await execute('refresh');
+        assert.equal(view.badge?.value, 2);
+        assert.equal(view.visible, false);
+        list.remove(first);
+        const edited = list.edit(second, 'still unread');
+        await waitFor(() => rows().length === 1 && rows()[0].task.version === edited.version);
+        assert.equal(view.badge?.value, 1);
+        await vscode.commands.executeCommand('ctoAfTasks.list.focus');
+        await waitFor(() => view.visible);
+        // The extension host can be running in the background during tests.
+        setFocus(true);
+        assert.equal(view.badge, undefined);
+        assert.equal(projects.getTreeItem(rows()[0]).description, 'New');
+        assert.ok(projects.getTreeItem(rows()[0]).iconPath);
+        await execute('refresh');
+        assert.equal(projects.getTreeItem(rows()[0]).description, 'New');
+        await vscode.commands.executeCommand('workbench.view.explorer');
+        await waitFor(() => !view.visible);
+        assert.equal(projects.getTreeItem(rows()[0]).description, undefined);
+        list.edit(edited, 'seen task edited');
+        await waitFor(() => rows()[0]?.task.description === 'seen task edited');
+        assert.equal(view.badge, undefined);
+        list.remove(second.id);
+        const replacement = list.add('reused ID');
+        await waitFor(() => view.badge?.value === 1);
+        list.remove(replacement);
+        await waitFor(() => !view.badge);
+    });
+
+    test('assistant picker only includes active extensions', async () => {
+        assert.deepEqual(activeAgents(() => false), []);
+        const choices = activeAgents(id => id === 'anthropic.claude-code');
+        assert.deepEqual(choices.map(agent => agent.label), ['Claude Code']);
+        assert.ok((await vscode.commands.getCommands()).includes('cto-af-tasks-extension.send'));
+    });
+
+    test('prepare assistant drafts without changing the task or submitting chat', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        const task = list.add('Review café & tests? #42\nCheck a+b=100% &prompt=other');
+        await execute('refresh');
+        const row = rows()[0];
+        const prompt = currentPrompt(projects, row);
+        assert.equal(prompt, `implement task ${task.id}`);
+        const [codex, claude, copilot] = activeAgents(() => true);
+        for (const agent of [codex, claude]) {
+            const {uri} = destination(agent, prompt);
+            assert.ok(uri);
+            assert.equal(uri.authority, agent.id);
+            assert.equal(uri.path, agent === codex ? '/' : '/open');
+            const query = new URLSearchParams(vscode.Uri.parse(uri.toString()).query);
+            assert.deepEqual(query.getAll('prompt'), [prompt]);
+            if (agent === codex) {
+                assert.equal(query.get('disable_auto_send'), '1');
+            }
+        }
+        assert.deepEqual(destination(copilot, prompt), {
+            command: 'workbench.action.chat.open', options: {query: prompt, isPartialQuery: true},
+        });
+        assert.equal(list.get(task.id).version, task.version);
+        list.remove(task);
+        const replacement = list.add('replacement');
+        assert.throws(() => currentPrompt(projects, row), {name: 'VersionConflictError'});
+        list.remove(replacement);
+    });
+
+    test('collapsed folders retain their badge until expanded', async () => {
+        const dir = path.join(root.uri.fsPath, 'collapsed');
+        await mkdir(dir);
+        const other = await owner.directory(dir);
+        other.add('already present');
+        const folders = [root, {name: 'collapsed', index: 1, uri: vscode.Uri.file(dir)}];
+        await projects.reload(folders);
+        await vscode.commands.executeCommand('ctoAfTasks.list.focus');
+        await waitFor(() => view.visible);
+        setFocus(true);
+        const folder = projects.folders[1];
+        changeExpansion(folder, true);
+        await waitFor(() => projects.getTreeItem(folder).collapsibleState === vscode.TreeItemCollapsibleState.Collapsed);
+        other.add('unseen');
+        await waitFor(() => view.badge?.value === 1);
+        assert.equal(projects.getTreeItem(folder).description, '2 · 1 unread');
+        await projects.reload(folders);
+        const restored = projects.folders[1];
+        assert.equal(view.badge?.value, 1);
+        setFocus(false);
+        changeExpansion(restored, false);
+        assert.equal(view.badge?.value, 1);
+        setFocus(true);
+        await waitFor(() => !view.badge);
+        assert.equal(projects.getTreeItem(restored.items[0]).description, undefined);
+        assert.equal(projects.getTreeItem(restored.items[1]).description, 'New');
+        assert.equal(projects.getTreeItem(restored).description, '2');
+    });
+
+    test('group roots and stop watching removed folders', async () => {
+        const dir = path.join(root.uri.fsPath, 'other & café #2');
+        await mkdir(dir);
+        const other = await owner.directory(dir);
+        other.add('second folder');
+        await projects.reload([root, {name: 'other', index: 1, uri: vscode.Uri.file(dir)}]);
+        const roots = projects.getChildren() as Project[];
+        assert.equal(roots.length, 2);
+        assert.equal(projects.getChildren(roots[0]).length, 0);
+        assert.equal(roots[1].items[0].task.description, 'second folder');
+        const prompt = currentPrompt(projects, roots[1].items[0]);
+        assert.equal(prompt, `implement task 0 in ${JSON.stringify(other.cwd)}`);
+        for (const agent of activeAgents(() => true)) {
+            const {uri} = destination(agent, prompt);
+            if (uri) {
+                assert.equal(new URLSearchParams(vscode.Uri.parse(uri.toString()).query).get('prompt'), prompt);
+            }
+        }
+        await projects.reload([]);
+        assert.deepEqual(projects.getChildren(), []);
+        await projects.reload([root]);
+        assert.deepEqual(rows(), []);
+    });
+});

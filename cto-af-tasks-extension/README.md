@@ -1,0 +1,57 @@
+# Tasks Sidebar
+
+Open the checklist in the Activity Bar to see the same tasks as
+[`t`](https://www.npmjs.com/package/@cto.af/tasks) in your workspace folder.
+The view follows changes from the CLI and other editors automatically.
+
+The Activity Bar badge counts unread tasks across workspace folders.
+Opening Tasks in a focused window marks visible lists as read. A colored
+dot and **New** label identify arrivals until you leave the view. Collapsed
+folders show their unread count and keep it on the badge until expanded.
+Unread counts survive restarts. Existing tasks on first use and tasks you
+add in this sidebar start as read.
+
+- **Add** with **+**, type your task in the editor, and save.
+- **Edit** with the pencil beside a task. Save to apply changes.
+- **Send Task to Assistant…** with the paper airplane beside a task. Choose
+  an active Codex, Claude Code or GitHub Copilot extension in this window.
+  The draft says `implement task X` and includes the folder in multi-root
+  workspaces. The assistant needs the tasks skill and access to the same
+  `t` database. Review the draft before submitting.
+  Sending leaves the task open. If a prompt link is unsupported, choose
+  **Copy Prompt** and paste it into the chat.
+- **Complete** with the checkbox or **Mark Task as Done**. This removes the
+  task immediately and frees its ID.
+- Hover for the full description, creation time and author. Use **Refresh**
+  to reconnect if a watch stops.
+
+Editors support multiple lines. VS Code Auto Save also saves task changes.
+If a task changes elsewhere while you edit, the save fails and your draft
+stays open. Copy your changes before reopening the task.
+
+VS Code reports which extensions are active in this window. It cannot
+confirm which folder or conversation an assistant has selected. Check the
+destination before submitting, especially in multi-root workspaces.
+Codex prompt links are version-dependent. Claude Code uses its
+[documented prompt link](https://code.claude.com/docs/en/vs-code-settings).
+Copilot opens the built-in Chat view with a draft.
+
+Each workspace folder has its own list, ordered oldest first. Multi-root
+workspaces group tasks by folder. Global tasks and nested directories are
+excluded. To use the same list as an agent working at the repository root,
+open that root as your workspace folder.
+
+## Requirements
+
+VS Code 1.151.1 or newer with a trusted filesystem workspace. The extension
+bundles the tasks API. Installing the CLI separately is optional. The API
+uses its usual database on the extension host, including any `T_DATABASE`
+override inherited by VS Code. In remote workspaces this is the remote host.
+
+## Development
+
+Install dependencies with pnpm. Open this directory in VS Code and press F5
+to launch the Extension Development Host. Run `pnpm test` for integration
+tests in a temporary workspace with an isolated database. Set
+`VSCODE_EXECUTABLE_PATH` to test an existing VS Code executable.
+Run `pnpm package` with `vsce` available to build a self-contained VSIX.
