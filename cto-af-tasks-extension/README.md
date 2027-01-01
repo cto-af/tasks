@@ -11,7 +11,9 @@ folders show their unread count and keep it on the badge until expanded.
 Unread counts survive restarts. Existing tasks on first use and tasks you
 add in this sidebar start as read.
 
-- **Add** with **+**, type your task in the editor, and save.
+- **Add** with **+** or press **⌃⌘T** on macOS or **Shift+Alt+T** on
+  Windows and Linux from anywhere in VS Code. Type your task and save.
+  Hover over **+** to see your current shortcut.
 - **Create Task from Selection** by right-clicking selected text in a project
   file. The selected text comes first so it appears in the task list.
   The draft ends with a Markdown link labeled **Source** pointing to a

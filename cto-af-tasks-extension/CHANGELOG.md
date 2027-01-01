@@ -8,3 +8,4 @@
 - Highlight new tasks and retain unread counts for collapsed folders.
 - Create editable task drafts with selected text first and a Markdown source reference at the end.
 - Close new task drafts after a successful manual save.
+- Add a global keyboard shortcut for Add Task, shown on the **+** button.

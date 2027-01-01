@@ -50,6 +50,23 @@ suite('Project Tasks', () => {
 
     suiteTeardown(() => owner?.close());
 
+    test('the sidebar + button and global shortcut share the Add Task command', async () => {
+        const extension = vscode.extensions.getExtension('cto-af.cto-af-tasks-extension')!;
+        const {commands, menus, keybindings} = extension.packageJSON.contributes;
+        const add = commands.find((item: {icon: string}) => item.icon === '$(add)');
+        assert.equal(add.command, 'cto-af-tasks-extension.add');
+        assert.ok(menus['view/title'].some((item: {command: string}) => item.command === add.command));
+        assert.deepEqual(keybindings.find((item: {command: string}) => item.command === add.command), {
+            command: add.command, key: 'shift+alt+t', mac: 'ctrl+cmd+t',
+        });
+        await vscode.commands.executeCommand('workbench.view.explorer');
+        await waitFor(() => !view.visible);
+        await execute('add');
+        assert.equal(vscode.window.activeTextEditor?.document.uri.scheme, 'cto-af-task');
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        await vscode.commands.executeCommand('ctoAfTasks.list.focus');
+    });
+
     test('save a multiline task, edit it, and complete it', async () => {
         await execute('add');
         const editor = vscode.window.activeTextEditor!;

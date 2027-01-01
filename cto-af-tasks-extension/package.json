@@ -45,6 +45,13 @@
         }
       ]
     },
+    "keybindings": [
+      {
+        "command": "cto-af-tasks-extension.add",
+        "key": "shift+alt+t",
+        "mac": "ctrl+cmd+t"
+      }
+    ],
     "commands": [
       {
         "command": "cto-af-tasks-extension.fromSelection",
