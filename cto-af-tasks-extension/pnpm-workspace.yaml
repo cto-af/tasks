@@ -1,5 +1,0 @@
-minimumReleaseAgeExclude:
-  - '@cto.af/tasks@0.0.2'
-
-allowBuilds:
-  esbuild: false
