@@ -97,7 +97,7 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
 
     async open(project: Project, task?: Task): Promise<vscode.TextEditor> {
         const name = task ? 'Task ' + task.id : 'New Task';
-        const uri = vscode.Uri.from({scheme: 'cto-af-task', path: `/${randomUUID()}/${name}.txt`});
+        const uri = vscode.Uri.from({scheme: 'cto-af-task', path: `/${randomUUID()}/${name}.md`});
         this.drafts.set(uri.toString(), {
             project, task, bytes: Buffer.from(task?.description ?? ''), modified: Date.now(),
         });

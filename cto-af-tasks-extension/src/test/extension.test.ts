@@ -72,6 +72,7 @@ suite('Project Tasks', () => {
     test('save a multiline task, edit it, and complete it', async () => {
         await execute('add');
         const editor = vscode.window.activeTextEditor!;
+        assert.equal(editor.document.languageId, 'markdown');
         assert.equal(editor.document.uri.scheme, 'cto-af-task');
         await editor.edit(change => change.insert(new vscode.Position(0, 0), 'First\nSecond'));
         assert.ok(await editor.document.save());
@@ -81,6 +82,7 @@ suite('Project Tasks', () => {
         await waitFor(() => !hasTab(editor.document));
         await execute('edit', rows()[0]);
         const edit = vscode.window.activeTextEditor!;
+        assert.equal(edit.document.languageId, 'markdown');
         assert.equal(edit.document.getText(), 'First\nSecond');
         await execute('refresh');
         await edit.edit(change => change.insert(new vscode.Position(1, 6), '!'));
@@ -107,6 +109,7 @@ suite('Project Tasks', () => {
         const draft = vscode.window.activeTextEditor!;
         const link = 'src/example%20file%20%28%231%29.ts';
         const expected = `  const a = 1;\n  const b = 2;\n\n[Source](${link}#L2-L3)`;
+        assert.equal(draft.document.languageId, 'markdown');
         assert.equal(draft.document.uri.scheme, 'cto-af-task');
         assert.equal(draft.document.getText(), expected);
         assert.ok(draft.document.isDirty);
