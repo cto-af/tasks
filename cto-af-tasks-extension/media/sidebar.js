@@ -33,12 +33,61 @@
         return node;
     }
 
+    let dismissHover;
+    window.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+            dismissHover?.();
+        }
+    });
+    window.addEventListener('scroll', () => dismissHover?.());
+    window.addEventListener('resize', () => dismissHover?.());
+
+    function attachHover(row, text) {
+        let timer;
+        let panel;
+        function hide() {
+            clearTimeout(timer);
+            panel?.remove();
+            panel = undefined;
+            if (dismissHover === hide) {
+                dismissHover = undefined;
+            }
+        }
+        function show() {
+            if (!row.isConnected || panel) {
+                return;
+            }
+            const {top, bottom} = row.getBoundingClientRect();
+            const below = window.innerHeight - bottom;
+            panel = element('div', 'hover', text);
+            panel.setAttribute('role', 'tooltip');
+            if (below >= top) {
+                panel.style.top = bottom + 'px';
+            } else {
+                panel.style.bottom = (window.innerHeight - top) + 'px';
+            }
+            panel.style.maxHeight = Math.max(0, Math.max(top, below) - 4) + 'px';
+            row.append(panel);
+        }
+
+        row.addEventListener('pointerleave', hide);
+        row.addEventListener('pointerover', event => {
+            if (event.target.closest('button, input')) {
+                hide();
+            } else if (!panel) {
+                dismissHover?.();
+                dismissHover = hide;
+                timer = setTimeout(show, 400);
+            }
+        });
+    }
+
     function taskRow(task) {
         const ref = {uuid: task.uuid, version: task.version};
         const row = element('div', 'task');
         row.id = task.uuid;
         row.tabIndex = 0;
-        row.title = task.tooltip;
+        attachHover(row, task.tooltip);
         row.setAttribute('role', 'group');
         row.setAttribute('aria-label', (task.fresh ? 'New task ' : 'Task ') + task.id + ': ' + task.text);
         row.dataset.vscodeContext = JSON.stringify({
@@ -135,6 +184,7 @@
         for (const folder of data.folders) {
             content.append(folderView(folder, data.folders.length > 1));
         }
+        dismissHover?.();
         main.replaceChildren(content);
         const target = data.reveal && document.getElementById(data.reveal);
         if (target) {

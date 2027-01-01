@@ -317,6 +317,8 @@ suite('Project Tasks', () => {
         await execute('refresh');
         const ref = tasks()[0];
         assert.equal(ref.text, text);
+        assert.ok(ref.tooltip.startsWith(text + '\n\n'));
+        assert.ok(ref.tooltip.endsWith(task.created));
         await view.reveal(rows()[0]);
         await waitFor(() => view.selected === task.uuid);
         const edited = list.edit(task, 'Updated');

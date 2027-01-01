@@ -37,3 +37,13 @@ svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColo
 .badge { color: var(--vscode-badge-foreground); background: var(--vscode-badge-background); border-radius: 12px; padding: 1px 6px; }
 .status, section > .add { margin: 10px; }
 section > .add { color: var(--vscode-textLink-foreground); }
+
+.hover {
+    position: fixed; z-index: 10; left: 4px; right: 4px; box-sizing: border-box;
+    padding: 7px 9px; overflow: auto; overscroll-behavior: contain;
+    white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+    background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background));
+    color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
+    border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-contrastBorder));
+    border-radius: 4px; box-shadow: 0 2px 8px var(--vscode-widget-shadow);
+}
