@@ -69,6 +69,22 @@ suite('Project Tasks', () => {
         await vscode.commands.executeCommand('ctoAfTasks.list.focus');
     });
 
+    test('Escape uses the normal close command only in focused task editors', async () => {
+        const extension = vscode.extensions.getExtension('cto-af.cto-af-tasks-extension')!;
+        const binding = extension.packageJSON.contributes.keybindings.find(
+            (item: {key: string}) => item.key === 'escape');
+        assert.equal(binding.command, 'workbench.action.closeActiveEditor');
+        await execute('add');
+        const draft = vscode.window.activeTextEditor!.document;
+        const conditions = binding.when.split(' && ');
+        assert.ok(conditions.includes('editorTextFocus'));
+        assert.ok(conditions.includes('resourceScheme == ' + draft.uri.scheme));
+        assert.ok(conditions.includes('!suggestWidgetVisible'));
+        assert.ok(conditions.includes('!findWidgetVisible'));
+        await vscode.commands.executeCommand(binding.command);
+        await waitFor(() => !hasTab(draft));
+    });
+
     test('highlight only the full task ID in a sidebar row', async () => {
         const list = await owner.directory(root.uri.fsPath);
         const tasks = list.addMany(Array.from({length: 37}, () => '10 items\nDetails'));

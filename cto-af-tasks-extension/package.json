@@ -50,6 +50,11 @@
         "command": "cto-af-tasks-extension.add",
         "key": "shift+alt+t",
         "mac": "ctrl+cmd+t"
+      },
+      {
+        "command": "workbench.action.closeActiveEditor",
+        "key": "escape",
+        "when": "editorTextFocus && resourceScheme == cto-af-task && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !inlineSuggestionVisible && !findWidgetVisible && !inSnippetMode && !renameInputVisible && !parameterHintsVisible && !editorHoverVisible"
       }
     ],
     "commands": [
