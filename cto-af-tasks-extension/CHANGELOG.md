@@ -8,7 +8,7 @@
 - Prepare task prompts for active Codex, Claude Code and GitHub Copilot extensions.
 - Highlight new tasks and retain unread counts for collapsed folders.
 - Create editable task drafts with selected text first and a Markdown source reference at the end.
-- Close new task drafts after a successful manual save.
+- Close new and existing task editors after a successful manual save.
 - Open the original file and select the recorded lines from a task’s context menu.
 - Add a global keyboard shortcut for Add Task, shown on the **+** button.
 - Skip the assistant picker for a single running assistant and offer Copy Prompt when none are running.

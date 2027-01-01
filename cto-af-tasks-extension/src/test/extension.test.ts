@@ -88,8 +88,7 @@ suite('Project Tasks', () => {
         await edit.edit(change => change.insert(new vscode.Position(1, 6), '!'));
         assert.ok(await edit.document.save());
         assert.equal(list.get('0').description, 'First\nSecond!');
-        assert.equal(vscode.window.activeTextEditor?.document, edit.document);
-        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        await waitFor(() => !hasTab(edit.document));
         await execute('done', rows()[0]);
         assert.equal(list.count(), 0);
         assert.equal(rows().length, 0);

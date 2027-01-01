@@ -41,9 +41,8 @@ add in this sidebar start as read.
 - Hover for the full description, creation time and author. Use **Refresh**
   to reconnect if a watch stops.
 
-Task editors open in Markdown mode. Manually saving a new task closes its draft, including when created from
-a selection. Editing an existing task, Auto Save and failed saves leave
-the editor open.
+Task editors open in Markdown mode and close after a successful manual
+save. Auto Save and failed saves leave the editor open.
 If a task changes elsewhere while you edit, the save fails and your draft
 stays open. Copy your changes before reopening the task.
 

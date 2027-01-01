@@ -28,14 +28,14 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
         this.drafts.delete(document.uri.toString());
     });
 
-    // Capture the tab before writeFile turns a new draft into an existing task.
+    // Capture the tab at save time in case focus changes during the write.
     private readonly saving = vscode.workspace.onWillSaveTextDocument(({document, reason}) => {
         const draft = this.drafts.get(document.uri.toString());
         if (!draft) {
             return;
         }
         draft.closeAfterSave = undefined;
-        if (!draft.task && reason === vscode.TextDocumentSaveReason.Manual) {
+        if (reason === vscode.TextDocumentSaveReason.Manual) {
             const groups = vscode.window.tabGroups;
             draft.closeAfterSave = [groups.activeTabGroup, ...groups.all]
                 .flatMap(group => group.tabs)
