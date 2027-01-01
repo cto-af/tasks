@@ -14,3 +14,4 @@
 - Skip the assistant picker for a single running assistant and offer Copy Prompt when none are running.
 - Open new and existing tasks in Markdown mode.
 - Add **Add Task Here** to the editor context menu for the current line.
+- Highlight the task ID separately from the task text in the sidebar.

@@ -175,7 +175,10 @@ export class Projects implements vscode.TreeDataProvider<Item>, vscode.Disposabl
             return node;
         }
         const {task} = item;
-        const node = new vscode.TreeItem(`${task.id}  ${task.description.split(/\r?\n/, 1)[0]}`);
+        const node = new vscode.TreeItem({
+            label: `${task.id}  ${task.description.split(/\r?\n/, 1)[0]}`,
+            highlights: [[0, task.id.length]],
+        });
         node.id = task.uuid;
         node.contextValue = sourceLocation(task.description) ? 'taskSource' : 'task';
         if (this.unread.isNew(task)) {

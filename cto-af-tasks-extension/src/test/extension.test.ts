@@ -69,6 +69,20 @@ suite('Project Tasks', () => {
         await vscode.commands.executeCommand('ctoAfTasks.list.focus');
     });
 
+    test('highlight only the full task ID in a sidebar row', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        const tasks = list.addMany(Array.from({length: 37}, () => '10 items\nDetails'));
+        try {
+            await execute('refresh');
+            assert.deepEqual(projects.getTreeItem(rows()[36]).label, {
+                label: '10  10 items', highlights: [[0, 2]],
+            });
+        } finally {
+            list.removeMany(tasks);
+            await execute('refresh');
+        }
+    });
+
     test('save a multiline task, edit it, and complete it', async () => {
         await execute('add');
         const editor = vscode.window.activeTextEditor!;
@@ -134,7 +148,7 @@ suite('Project Tasks', () => {
         const single = vscode.window.activeTextEditor!.document;
         assert.ok(await single.save());
         assert.equal(list.get('0').description, `const\n\n[Source](${link}#L2)`);
-        assert.equal(projects.getTreeItem(rows()[0]).label, '0  const');
+        assert.deepEqual(projects.getTreeItem(rows()[0]).label, {label: '0  const', highlights: [[0, 1]]});
         list.remove('0');
         await waitFor(() => !hasTab(single) && vscode.window.activeTextEditor?.document === source.document);
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
