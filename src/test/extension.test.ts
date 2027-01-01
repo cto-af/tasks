@@ -20,6 +20,8 @@ async function waitFor(condition: () => boolean) {
 suite('Project Tasks', () => {
     let projects: Projects;
     let view: vscode.TreeView<Item>;
+    let setFocus: (focused: boolean) => void;
+    let changeExpansion: (item: Item, collapsed: boolean) => void;
     let owner: Tasks;
     let root: vscode.WorkspaceFolder;
     const rows = () => projects.getChildren() as Row[];
@@ -30,9 +32,14 @@ suite('Project Tasks', () => {
         assert.ok(process.env.T_DATABASE?.includes('tasks-sidebar-'));
         root = vscode.workspace.workspaceFolders![0];
         owner = await Tasks.open();
-        const extension = vscode.extensions.getExtension<{projects: Projects; view: vscode.TreeView<Item>}>('cto-af.cto-af-tasks-extension');
+        const extension = vscode.extensions.getExtension<{
+            projects: Projects;
+            view: vscode.TreeView<Item>;
+            setFocus: typeof setFocus;
+            changeExpansion: typeof changeExpansion;
+        }>('cto-af.cto-af-tasks-extension');
         assert.ok(extension);
-        ({projects, view} = await extension.activate());
+        ({projects, view, setFocus, changeExpansion} = await extension.activate());
         await vscode.commands.executeCommand('ctoAfTasks.list.focus');
     });
 
@@ -115,9 +122,17 @@ suite('Project Tasks', () => {
         await waitFor(() => rows().length === 1 && rows()[0].task.version === edited.version);
         assert.equal(view.badge?.value, 1);
         await vscode.commands.executeCommand('ctoAfTasks.list.focus');
-        await waitFor(() => view.visible && !view.badge);
+        await waitFor(() => view.visible);
+        // The extension host can be running in the background during tests.
+        setFocus(true);
+        assert.equal(view.badge, undefined);
+        assert.equal(projects.getTreeItem(rows()[0]).description, 'New');
+        assert.ok(projects.getTreeItem(rows()[0]).iconPath);
+        await execute('refresh');
+        assert.equal(projects.getTreeItem(rows()[0]).description, 'New');
         await vscode.commands.executeCommand('workbench.view.explorer');
         await waitFor(() => !view.visible);
+        assert.equal(projects.getTreeItem(rows()[0]).description, undefined);
         list.edit(edited, 'seen task edited');
         await waitFor(() => rows()[0]?.task.description === 'seen task edited');
         assert.equal(view.badge, undefined);
@@ -162,6 +177,35 @@ suite('Project Tasks', () => {
         const replacement = list.add('replacement');
         assert.throws(() => currentPrompt(projects, row), {name: 'VersionConflictError'});
         list.remove(replacement);
+    });
+
+    test('collapsed folders retain their badge until expanded', async () => {
+        const dir = path.join(root.uri.fsPath, 'collapsed');
+        await mkdir(dir);
+        const other = await owner.directory(dir);
+        other.add('already present');
+        const folders = [root, {name: 'collapsed', index: 1, uri: vscode.Uri.file(dir)}];
+        await projects.reload(folders);
+        await vscode.commands.executeCommand('ctoAfTasks.list.focus');
+        await waitFor(() => view.visible);
+        setFocus(true);
+        const folder = projects.folders[1];
+        changeExpansion(folder, true);
+        await waitFor(() => projects.getTreeItem(folder).collapsibleState === vscode.TreeItemCollapsibleState.Collapsed);
+        other.add('unseen');
+        await waitFor(() => view.badge?.value === 1);
+        assert.equal(projects.getTreeItem(folder).description, '2 · 1 unread');
+        await projects.reload(folders);
+        const restored = projects.folders[1];
+        assert.equal(view.badge?.value, 1);
+        setFocus(false);
+        changeExpansion(restored, false);
+        assert.equal(view.badge?.value, 1);
+        setFocus(true);
+        await waitFor(() => !view.badge);
+        assert.equal(projects.getTreeItem(restored.items[0]).description, undefined);
+        assert.equal(projects.getTreeItem(restored.items[1]).description, 'New');
+        assert.equal(projects.getTreeItem(restored).description, '2');
     });
 
     test('group roots and stop watching removed folders', async () => {

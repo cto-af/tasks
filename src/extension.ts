@@ -5,18 +5,31 @@ import {TaskEditors, explain} from './editor';
 import {Projects, type Project, type Row} from './projects';
 
 export async function activate(context: vscode.ExtensionContext) {
-    const projects = new Projects(message => { view.message = message; });
+    const unread = new Unread(context.workspaceState);
+    const projects = new Projects(unread, message => { view.message = message; });
     const view = vscode.window.createTreeView('ctoAfTasks.list', {
         treeDataProvider: projects, manageCheckboxStateManually: true,
     });
-    const unread = new Unread(context.workspaceState);
     const editors = new TaskEditors(projects, task => unread.markSeen(task));
 
+    let focused = vscode.window.state.focused;
+    function setFocus(value: boolean): void {
+        focused = value;
+        projects.redraw();
+    }
+
     function updateBadge(): void {
-        const count = unread.count(projects.folders, view.visible && vscode.window.state.focused);
+        const count = unread.update(projects.folders, view.visible, focused);
         view.badge = count ? {
             value: count, tooltip: `${count} unread task${count === 1 ? '' : 's'}`,
         } : undefined;
+    }
+
+    function changeExpansion(item: Project | Row, collapsed: boolean): void {
+        if (!('task' in item) && unread.isCollapsed(item) !== collapsed) {
+            unread.setCollapsed(item, collapsed);
+            projects.redraw();
+        }
     }
 
     function report(error: unknown): void {
@@ -40,8 +53,10 @@ export async function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         view, projects, editors,
         projects.onDidChangeTreeData(updateBadge),
-        view.onDidChangeVisibility(updateBadge),
-        vscode.window.onDidChangeWindowState(updateBadge),
+        view.onDidChangeVisibility(() => projects.redraw()),
+        vscode.window.onDidChangeWindowState(state => setFocus(state.focused)),
+        view.onDidCollapseElement(({element}) => changeExpansion(element, true)),
+        view.onDidExpandElement(({element}) => changeExpansion(element, false)),
         vscode.workspace.registerFileSystemProvider('cto-af-task', editors, {isCaseSensitive: true}),
         vscode.workspace.onDidChangeWorkspaceFolders(() => projects.reload()),
         command('refresh', () => projects.reload()),
@@ -83,6 +98,6 @@ export async function activate(context: vscode.ExtensionContext) {
     );
     await projects.reload();
     if (context.extensionMode === vscode.ExtensionMode.Test) {
-        return {projects, view};
+        return {projects, view, setFocus, changeExpansion};
     }
 }

@@ -4,10 +4,12 @@ Open the checklist in the Activity Bar to see the same tasks as
 [`t`](https://www.npmjs.com/package/@cto.af/tasks) in your workspace folder.
 The view follows changes from the CLI and other editors automatically.
 
-The Activity Bar badge counts new tasks across workspace folders while the
-Tasks view is hidden or the window is unfocused. Viewing Tasks in the
-focused window clears the badge. Unread counts survive restarts. Existing
-tasks on first use and tasks you add in this sidebar start as read.
+The Activity Bar badge counts unread tasks across workspace folders.
+Opening Tasks in a focused window marks visible lists as read. A colored
+dot and **New** label identify arrivals until you leave the view. Collapsed
+folders show their unread count and keep it on the badge until expanded.
+Unread counts survive restarts. Existing tasks on first use and tasks you
+add in this sidebar start as read.
 
 - **Add** with **+**, type your task in the editor, and save.
 - **Edit** with the pencil beside a task. Save to apply changes.

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type {Unread} from './unread';
 import {ExpiredRevisionError, Tasks, type Task, type TaskList} from '@cto.af/tasks';
 
 export interface Project {
@@ -26,7 +27,14 @@ export class Projects implements vscode.TreeDataProvider<Item>, vscode.Disposabl
     }
     private message?: string;
 
-    constructor(private readonly status: (message: string | undefined) => void) {}
+    constructor(
+        private readonly unread: Unread,
+        private readonly status: (message: string | undefined) => void,
+    ) {}
+
+    redraw(): void {
+        this.changed.fire();
+    }
 
     async reload(folders = vscode.workspace.workspaceFolders ?? []): Promise<void> {
         this.stop();
@@ -128,18 +136,25 @@ export class Projects implements vscode.TreeDataProvider<Item>, vscode.Disposabl
 
     getTreeItem(item: Item): vscode.TreeItem {
         if (!('task' in item)) {
-            const node = new vscode.TreeItem(item.folder.name, vscode.TreeItemCollapsibleState.Expanded);
+            const state = this.unread.isCollapsed(item)
+                ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.Expanded;
+            const node = new vscode.TreeItem(item.folder.name, state);
             node.id = item.list.cwd!;
             node.contextValue = 'project';
             node.iconPath = new vscode.ThemeIcon('folder');
             node.tooltip = item.folder.uri.fsPath;
-            node.description = String(item.items.length);
+            const count = this.unread.unreadIn(item);
+            node.description = count ? `${item.items.length} · ${count} unread` : String(item.items.length);
             return node;
         }
         const {task} = item;
         const node = new vscode.TreeItem(`${task.id}  ${task.description.split(/\r?\n/, 1)[0]}`);
         node.id = task.uuid;
         node.contextValue = 'task';
+        if (this.unread.isNew(task)) {
+            node.description = 'New';
+            node.iconPath = new vscode.ThemeIcon('circle-filled', new vscode.ThemeColor('list.highlightForeground'));
+        }
         node.checkboxState = vscode.TreeItemCheckboxState.Unchecked;
         node.tooltip = [task.description, '', task.author, task.created].filter(value => value !== null).join('\n');
         return node;
