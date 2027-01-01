@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import * as vscode from 'vscode';
 import {Tasks} from '@cto.af/tasks';
-import {activeAgents, currentPrompt, destination} from '../handoff';
+import {activeAgents, chooseAssistant, currentPrompt, destination, pasteCodexDraft} from '../handoff';
 import type {Projects, Row, Project, Item} from '../projects';
 
 async function waitFor(condition: () => boolean) {
@@ -150,6 +150,42 @@ suite('Project Tasks', () => {
         assert.ok((await vscode.commands.getCommands()).includes('cto-af-tasks-extension.send'));
     });
 
+    test('remember the selected assistant in the project and replace it only on selection', async () => {
+        const agents = activeAgents(() => true);
+        const [codex, claude] = agents;
+        const uri = vscode.Uri.joinPath(root.uri, '.vscode', 'settings.json');
+        const settings = async () => JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(uri)).toString());
+        const config = vscode.workspace.getConfiguration('ctoAfTasks', root.uri);
+        try {
+            assert.equal(await chooseAssistant(root, [codex], async () => undefined), undefined);
+            assert.equal(await chooseAssistant(root, agents, async () => codex), codex);
+            assert.equal((await settings())['ctoAfTasks.assistant'], codex.id);
+            assert.equal(await chooseAssistant(root, agents, async () => assert.fail('unexpected picker')), codex);
+            assert.equal(await chooseAssistant(root, [claude], async () => undefined), undefined);
+            assert.equal((await settings())['ctoAfTasks.assistant'], codex.id);
+            assert.equal(await chooseAssistant(root, [claude], async () => claude), claude);
+            assert.equal((await settings())['ctoAfTasks.assistant'], claude.id);
+        } finally {
+            await config.update('assistant', undefined, vscode.ConfigurationTarget.WorkspaceFolder);
+        }
+    });
+
+    test('Codex keeps the current thread and never submits or pastes after losing focus', async () => {
+        const calls: string[] = [];
+        const host = {
+            copy: async (text: string) => { calls.push(text); },
+            run: async (command: string) => { calls.push(command); },
+            focused: () => true,
+        };
+        await pasteCodexDraft('implement task 1', host);
+        assert.deepEqual(calls, [
+            'implement task 1', 'chatgpt.sidebarSecondaryView.focus', 'editor.action.clipboardPasteAction',
+        ]);
+        calls.length = 0;
+        await pasteCodexDraft('implement task 1', {...host, focused: () => false});
+        assert.deepEqual(calls, ['implement task 1', 'chatgpt.sidebarSecondaryView.focus']);
+    });
+
     test('prepare assistant drafts without changing the task or submitting chat', async () => {
         const list = await owner.directory(root.uri.fsPath);
         const task = list.add('Review café & tests? #42\nCheck a+b=100% &prompt=other');
@@ -158,17 +194,13 @@ suite('Project Tasks', () => {
         const prompt = currentPrompt(projects, row);
         assert.equal(prompt, `implement task ${task.id}`);
         const [codex, claude, copilot] = activeAgents(() => true);
-        for (const agent of [codex, claude]) {
-            const {uri} = destination(agent, prompt);
-            assert.ok(uri);
-            assert.equal(uri.authority, agent.id);
-            assert.equal(uri.path, agent === codex ? '/' : '/open');
-            const query = new URLSearchParams(vscode.Uri.parse(uri.toString()).query);
-            assert.deepEqual(query.getAll('prompt'), [prompt]);
-            if (agent === codex) {
-                assert.equal(query.get('disable_auto_send'), '1');
-            }
-        }
+        assert.deepEqual(destination(codex, prompt), {codexDraft: prompt});
+        const {uri} = destination(claude, prompt);
+        assert.ok(uri);
+        assert.equal(uri.authority, claude.id);
+        assert.equal(uri.path, '/open');
+        const query = new URLSearchParams(vscode.Uri.parse(uri.toString()).query);
+        assert.deepEqual(query.getAll('prompt'), [prompt]);
         assert.deepEqual(destination(copilot, prompt), {
             command: 'workbench.action.chat.open', options: {query: prompt, isPartialQuery: true},
         });

@@ -13,16 +13,55 @@ export function activeAgents(active: (id: string) => boolean): Agent[] {
     return agents.filter(agent => active(agent.id));
 }
 
+export async function chooseAssistant(
+    folder: vscode.WorkspaceFolder,
+    choices: readonly Agent[],
+    pick: () => Thenable<Agent | undefined>,
+): Promise<Agent | undefined> {
+    const config = vscode.workspace.getConfiguration('ctoAfTasks', folder.uri);
+    const preferred = config.get<string>('assistant');
+    const running = choices.find(agent => agent.id === preferred);
+    if (running) {
+        return running;
+    }
+
+    const selected = await pick();
+    if (selected) {
+        try {
+            await config.update('assistant', selected.id, vscode.ConfigurationTarget.WorkspaceFolder);
+        } catch (error) {
+            void vscode.window.showWarningMessage(
+                `Could not save the assistant for ${folder.name}. Using ${selected.label} this time. ${error}`);
+        }
+    }
+    return selected;
+}
+
 export function destination(agent: Agent, prompt: string) {
     if (agent.id === 'github.copilot-chat') {
         return {command: 'workbench.action.chat.open', options: {query: prompt, isPartialQuery: true}};
     }
-    const codex = agent.id === 'openai.chatgpt';
-    // The receiver parses the URI's decoded query as URLSearchParams.
-    const query = 'prompt=' + encodeURIComponent(prompt) + (codex ? '&disable_auto_send=1' : '');
+    if (agent.id === 'openai.chatgpt') {
+        return {codexDraft: prompt};
+    }
     return {uri: vscode.Uri.from({
-        scheme: vscode.env.uriScheme, authority: agent.id, path: codex ? '/' : '/open', query,
+        scheme: vscode.env.uriScheme, authority: agent.id, path: '/open',
+        query: 'prompt=' + encodeURIComponent(prompt),
     })};
+}
+
+// Codex URI navigation replaces the current conversation. Focus the existing
+// sidebar directly and let VS Code route Paste to the focused webview.
+export async function pasteCodexDraft(prompt: string, host = {
+    copy: (text: string) => vscode.env.clipboard.writeText(text),
+    run: (command: string) => vscode.commands.executeCommand(command),
+    focused: () => vscode.window.state.focused,
+}): Promise<void> {
+    await host.copy(prompt);
+    await host.run('chatgpt.sidebarSecondaryView.focus');
+    if (host.focused()) {
+        await host.run('editor.action.clipboardPasteAction');
+    }
 }
 
 export function currentPrompt(projects: Projects, row: Row): string {
@@ -40,10 +79,11 @@ export async function sendTask(projects: Projects, row: Row): Promise<void> {
             'Open Codex, Claude Code or GitHub Copilot in this VS Code window, then try again.');
         return;
     }
-    const agent = await vscode.window.showQuickPick(choices, {
-        title: `Send task ${row.task.id} from ${row.project.folder.name}`,
-        placeHolder: 'Choose a running assistant to prepare a prompt',
-    });
+    const {folder} = projects.resolve(row.project);
+    const agent = await chooseAssistant(folder, choices, () => vscode.window.showQuickPick(choices, {
+        title: `Send task ${row.task.id} from ${folder.name}`,
+        placeHolder: 'Choose a running assistant to remember for this folder',
+    }));
     if (!agent) {
         return;
     }
@@ -56,6 +96,11 @@ export async function sendTask(projects: Projects, row: Row): Promise<void> {
     const target = destination(agent, prompt);
     let message = `If ${agent.label} didn't fill in the prompt, you can copy it instead.`;
     try {
+        if (target.codexDraft !== undefined) {
+            await pasteCodexDraft(target.codexDraft);
+            vscode.window.setStatusBarMessage('Task prompt copied. Paste in Codex if the draft is empty.', 5000);
+            return;
+        }
         if (target.uri) {
             const uri = await vscode.env.asExternalUri(target.uri);
             if (!await vscode.env.openExternal(uri)) {

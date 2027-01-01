@@ -14,7 +14,11 @@ add in this sidebar start as read.
 - **Add** with **+**, type your task in the editor, and save.
 - **Edit** with the pencil beside a task. Save to apply changes.
 - **Send Task to Assistant…** with the paper airplane beside a task. Choose
-  an active Codex, Claude Code or GitHub Copilot extension in this window.
+  an active Codex, Claude Code or GitHub Copilot extension on first use.
+  VS Code saves the choice as `ctoAfTasks.assistant` in that folder’s
+  `.vscode/settings.json`. Subsequent sends skip the picker while the
+  assistant is active. If it is inactive, you can choose a replacement.
+  Reset the folder setting to choose again on the next send.
   The draft says `implement task X` and includes the folder in multi-root
   workspaces. The assistant needs the tasks skill and access to the same
   `t` database. Review the draft before submitting.
@@ -32,7 +36,9 @@ stays open. Copy your changes before reopening the task.
 VS Code reports which extensions are active in this window. It cannot
 confirm which folder or conversation an assistant has selected. Check the
 destination before submitting, especially in multi-root workspaces.
-Codex prompt links are version-dependent. Claude Code uses its
+Codex uses the system clipboard and VS Code’s Paste command to insert the
+prompt into the current sidebar chat. If the composer does not receive
+focus, click it and paste manually. Claude Code uses its
 [documented prompt link](https://code.claude.com/docs/en/vs-code-settings).
 Copilot opens the built-in Chat view with a draft.
 

@@ -14,6 +14,19 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "configuration": {
+      "title": "Project Tasks",
+      "properties": {
+        "ctoAfTasks.assistant": {
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "enum": ["", "openai.chatgpt", "anthropic.claude-code", "github.copilot-chat"],
+          "enumItemLabels": ["Choose on next send", "Codex", "Claude Code", "GitHub Copilot"],
+          "description": "Remember the assistant selected for this folder. If it is inactive, ask again on the next send."
+        }
+      }
+    },
     "viewsContainers": {
       "activitybar": [
         {
