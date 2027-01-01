@@ -22,12 +22,12 @@ add in this sidebar start as read.
 - Right-click a task with a **Source** link and choose **Open Source Location**
   to select the recorded lines in the original file.
 - **Edit** with the pencil beside a task. Save to apply changes.
-- **Send Task to Assistant…** with the paper airplane beside a task. Choose
-  an active Codex, Claude Code or GitHub Copilot extension on first use.
-  VS Code saves the choice as `ctoAfTasks.assistant` in that folder’s
-  `.vscode/settings.json`. Subsequent sends skip the picker while the
-  assistant is active. If it is inactive, you can choose a replacement.
-  Reset the folder setting to choose again on the next send.
+- **Send Task to Assistant…** with the paper airplane beside a task.
+  With one active assistant (Codex, Claude Code or GitHub Copilot), the
+  draft goes straight to it without changing your saved preference. With
+  several, choose one when your preferred assistant is unavailable or unset.
+  VS Code saves explicit choices as `ctoAfTasks.assistant` in the folder’s
+  `.vscode/settings.json`. With none running, choose **Copy Prompt**.
   The draft says `implement task X` and includes the folder in multi-root
   workspaces. The assistant needs the tasks skill and access to the same
   `t` database. Review the draft before submitting.

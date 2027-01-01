@@ -10,3 +10,4 @@
 - Close new task drafts after a successful manual save.
 - Open the original file and select the recorded lines from a task’s context menu.
 - Add a global keyboard shortcut for Add Task, shown on the **+** button.
+- Skip the assistant picker for a single running assistant and offer Copy Prompt when none are running.

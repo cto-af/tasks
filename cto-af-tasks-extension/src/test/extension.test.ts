@@ -5,7 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import * as vscode from 'vscode';
 import {openSource, sourceLocation} from '../source';
 import {Tasks} from '@cto.af/tasks';
-import {activeAgents, chooseAssistant, currentPrompt, destination, pasteCodexDraft} from '../handoff';
+import {activeAgents, chooseAssistant, currentPrompt, destination, offerCopy, pasteCodexDraft} from '../handoff';
 import type {Projects, Row, Project, Item} from '../projects';
 
 function hasTab(document: vscode.TextDocument): boolean {
@@ -230,22 +230,36 @@ suite('Project Tasks', () => {
 
     test('remember the selected assistant in the project and replace it only on selection', async () => {
         const agents = activeAgents(() => true);
-        const [codex, claude] = agents;
+        const [codex, claude, copilot] = agents;
         const uri = vscode.Uri.joinPath(root.uri, '.vscode', 'settings.json');
         const settings = async () => JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(uri)).toString());
         const config = vscode.workspace.getConfiguration('ctoAfTasks', root.uri);
         try {
-            assert.equal(await chooseAssistant(root, [codex], async () => undefined), undefined);
+            assert.equal(await chooseAssistant(root, [codex], async () => assert.fail('unexpected picker')), codex);
+            assert.equal(await chooseAssistant(root, agents, async () => undefined), undefined);
             assert.equal(await chooseAssistant(root, agents, async () => codex), codex);
             assert.equal((await settings())['ctoAfTasks.assistant'], codex.id);
             assert.equal(await chooseAssistant(root, agents, async () => assert.fail('unexpected picker')), codex);
-            assert.equal(await chooseAssistant(root, [claude], async () => undefined), undefined);
+            assert.equal(await chooseAssistant(root, [claude], async () => assert.fail('unexpected picker')), claude);
             assert.equal((await settings())['ctoAfTasks.assistant'], codex.id);
-            assert.equal(await chooseAssistant(root, [claude], async () => claude), claude);
+            assert.equal(await chooseAssistant(root, [claude, copilot], async () => claude), claude);
             assert.equal((await settings())['ctoAfTasks.assistant'], claude.id);
         } finally {
             await config.update('assistant', undefined, vscode.ConfigurationTarget.WorkspaceFolder);
         }
+    });
+
+    test('Copy Prompt checks the task only after confirmation', async () => {
+        const copied: string[] = [];
+        const host = {
+            ask: async () => 'Copy Prompt' as const,
+            copy: async (text: string) => { copied.push(text); },
+        };
+        await offerCopy('No assistant', () => 'implement task 3', host);
+        const stale = (): never => assert.fail('stale task');
+        await offerCopy('No assistant', stale, {...host, ask: async () => undefined});
+        await assert.rejects(offerCopy('No assistant', stale, host), /stale task/);
+        assert.deepEqual(copied, ['implement task 3']);
     });
 
     test('Codex keeps the current thread and never submits or pastes after losing focus', async () => {

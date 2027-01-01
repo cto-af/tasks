@@ -18,6 +18,10 @@ export async function chooseAssistant(
     choices: readonly Agent[],
     pick: () => Thenable<Agent | undefined>,
 ): Promise<Agent | undefined> {
+    // Only an explicit choice should change the project's preference.
+    if (choices.length <= 1) {
+        return choices[0];
+    }
     const config = vscode.workspace.getConfiguration('ctoAfTasks', folder.uri);
     const preferred = config.get<string>('assistant');
     const running = choices.find(agent => agent.id === preferred);
@@ -71,13 +75,21 @@ export function currentPrompt(projects: Projects, row: Row): string {
     return projects.folders.length > 1 ? `${prompt} in ${JSON.stringify(project.list.cwd)}` : prompt;
 }
 
+export async function offerCopy(message: string, prompt: () => string, host = {
+    ask: (text: string) => vscode.window.showInformationMessage(text, 'Copy Prompt'),
+    copy: (text: string) => vscode.env.clipboard.writeText(text),
+}): Promise<void> {
+    if (await host.ask(message) === 'Copy Prompt') {
+        await host.copy(prompt());
+    }
+}
+
 export async function sendTask(projects: Projects, row: Row): Promise<void> {
     const active = (id: string) => vscode.extensions.getExtension(id)?.isActive === true;
     const choices = activeAgents(active);
+    const copy = (message: string) => offerCopy(message, () => currentPrompt(projects, row));
     if (!choices.length) {
-        void vscode.window.showInformationMessage(
-            'Open Codex, Claude Code or GitHub Copilot in this VS Code window, then try again.');
-        return;
+        return copy('No supported assistant is running in this VS Code window.');
     }
     const {folder} = projects.resolve(row.project);
     const agent = await chooseAssistant(folder, choices, () => vscode.window.showQuickPick(choices, {
@@ -88,7 +100,7 @@ export async function sendTask(projects: Projects, row: Row): Promise<void> {
         return;
     }
     if (!active(agent.id)) {
-        throw new Error(`${agent.label} is no longer running in this window.`);
+        return copy(`${agent.label} is no longer running in this window.`);
     }
 
     // Recheck the selected snapshot after the picker, in case the ID was reused.
@@ -114,9 +126,5 @@ export async function sendTask(projects: Projects, row: Row): Promise<void> {
         message = `Could not open ${agent.label}.`;
     }
     // A successful URI open cannot confirm that the receiving version handled it.
-    void vscode.window.showInformationMessage(message, 'Copy Prompt').then(async choice => {
-        if (choice === 'Copy Prompt') {
-            await vscode.env.clipboard.writeText(prompt);
-        }
-    });
+    return copy(message);
 }
