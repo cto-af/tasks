@@ -4,10 +4,15 @@ import type {Project} from './projects';
 
 // Only keep UUIDs of live, seen tasks. Short IDs can be reused immediately.
 export class Unread {
-    private highlights = new Set<string>();
+    private highlights = new Map<string, number>();
+    private timer?: NodeJS.Timeout;
     private readonly counts = new Map<Project, number>();
 
-    constructor(private readonly state: Memento) {}
+    constructor(private readonly state: Memento, private readonly redraw: () => void) {}
+
+    dispose(): void {
+        clearTimeout(this.timer);
+    }
 
     isCollapsed(project: Project): boolean {
         return this.state.get('collapsed:' + project.list.cwd, false);
@@ -34,10 +39,10 @@ export class Unread {
     }
 
     update(projects: readonly Project[], visible: boolean, focused: boolean): number {
-        // The badge clears on viewing. Keep the corresponding rows marked
-        // until the user leaves Tasks, even across edits and focus changes.
+        // Keep each arrival's original deadline across edits and refreshes.
+        const now = Date.now();
         this.counts.clear();
-        const highlights = new Set<string>();
+        const highlights = new Map<string, number>();
         let count = 0;
         for (const project of projects) {
             const viewing = visible && focused && (projects.length === 1 || !this.isCollapsed(project));
@@ -48,8 +53,9 @@ export class Unread {
             const live: string[] = [];
             for (const {task} of project.items) {
                 const incoming = saved !== undefined && !seen.has(task.uuid);
-                if (visible && (this.highlights.has(task.uuid) || (viewing && incoming))) {
-                    highlights.add(task.uuid);
+                const until = this.highlights.get(task.uuid) ?? (viewing && incoming ? now + 5000 : 0);
+                if (visible && until > now) {
+                    highlights.set(task.uuid, until);
                 }
                 if (viewing || !incoming) {
                     live.push(task.uuid);
@@ -66,6 +72,11 @@ export class Unread {
         // A refresh briefly empties the tree while it reopens the lists.
         if (!visible || projects.length) {
             this.highlights = highlights;
+            clearTimeout(this.timer);
+            if (highlights.size) {
+                const next = Math.min(...highlights.values());
+                this.timer = setTimeout(this.redraw, next - Date.now());
+            }
         }
         return count;
     }

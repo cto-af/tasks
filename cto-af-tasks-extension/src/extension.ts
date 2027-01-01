@@ -7,7 +7,7 @@ import {TaskEditors, explain} from './editor';
 import {Projects, type Project, type Row} from './projects';
 
 export async function activate(context: vscode.ExtensionContext) {
-    const unread = new Unread(context.workspaceState);
+    const unread = new Unread(context.workspaceState, () => projects.redraw());
     const projects = new Projects(unread, message => { view.message = message; });
     const view = vscode.window.createTreeView('ctoAfTasks.list', {
         treeDataProvider: projects, manageCheckboxStateManually: true,
@@ -53,7 +53,7 @@ export async function activate(context: vscode.ExtensionContext) {
     }
 
     context.subscriptions.push(
-        view, projects, editors,
+        view, projects, editors, unread,
         projects.onDidChangeTreeData(updateBadge),
         view.onDidChangeVisibility(() => projects.redraw()),
         vscode.window.onDidChangeWindowState(state => setFocus(state.focused)),

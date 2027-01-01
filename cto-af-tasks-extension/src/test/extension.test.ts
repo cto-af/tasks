@@ -211,6 +211,11 @@ suite('Project Tasks', () => {
         assert.ok(projects.getTreeItem(rows()[0]).iconPath);
         await execute('refresh');
         assert.equal(projects.getTreeItem(rows()[0]).description, 'New');
+        await delay(5100);
+        assert.ok(view.visible);
+        assert.equal(view.badge, undefined);
+        assert.equal(projects.getTreeItem(rows()[0]).description, undefined);
+        assert.equal(projects.getTreeItem(rows()[0]).iconPath, undefined);
         await vscode.commands.executeCommand('workbench.view.explorer');
         await waitFor(() => !view.visible);
         assert.equal(projects.getTreeItem(rows()[0]).description, undefined);

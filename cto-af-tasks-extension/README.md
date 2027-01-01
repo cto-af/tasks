@@ -6,7 +6,7 @@ The view follows changes from the CLI and other editors automatically.
 
 The Activity Bar badge counts unread tasks across workspace folders.
 Opening Tasks in a focused window marks visible lists as read. A colored
-dot and **New** label identify arrivals until you leave the view. Collapsed
+dot and **New** label identify arrivals for five seconds. Collapsed
 folders show their unread count and keep it on the badge until expanded.
 Unread counts survive restarts. Existing tasks on first use and tasks you
 add in this sidebar start as read.
