@@ -72,6 +72,11 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "cto-af-tasks-extension.openSource",
+        "title": "Open Source Location",
+        "category": "Project Tasks"
+      },
+      {
         "command": "cto-af-tasks-extension.edit",
         "title": "Edit Task",
         "category": "Project Tasks",
@@ -91,6 +96,12 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "cto-af-tasks-extension.openSource",
+          "when": "false"
+        }
+      ],
       "editor/context": [
         {
           "command": "cto-af-tasks-extension.fromSelection",
@@ -112,33 +123,38 @@
       ],
       "view/item/context": [
         {
+          "command": "cto-af-tasks-extension.openSource",
+          "when": "view == ctoAfTasks.list && viewItem == taskSource",
+          "group": "navigation"
+        },
+        {
           "command": "cto-af-tasks-extension.add",
           "when": "view == ctoAfTasks.list && viewItem == project",
           "group": "inline"
         },
         {
           "command": "cto-af-tasks-extension.edit",
-          "when": "view == ctoAfTasks.list && viewItem == task",
+          "when": "view == ctoAfTasks.list && viewItem =~ /^task(Source)?$/",
           "group": "inline@0"
         },
         {
           "command": "cto-af-tasks-extension.edit",
-          "when": "view == ctoAfTasks.list && viewItem == task",
+          "when": "view == ctoAfTasks.list && viewItem =~ /^task(Source)?$/",
           "group": "actions@0"
         },
         {
           "command": "cto-af-tasks-extension.done",
-          "when": "view == ctoAfTasks.list && viewItem == task",
+          "when": "view == ctoAfTasks.list && viewItem =~ /^task(Source)?$/",
           "group": "actions@1"
         },
         {
           "command": "cto-af-tasks-extension.send",
-          "when": "view == ctoAfTasks.list && viewItem == task",
+          "when": "view == ctoAfTasks.list && viewItem =~ /^task(Source)?$/",
           "group": "inline@1"
         },
         {
           "command": "cto-af-tasks-extension.send",
-          "when": "view == ctoAfTasks.list && viewItem == task",
+          "when": "view == ctoAfTasks.list && viewItem =~ /^task(Source)?$/",
           "group": "actions@2"
         }
       ]

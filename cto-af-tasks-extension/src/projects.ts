@@ -1,3 +1,4 @@
+import {sourceLocation} from './source';
 import * as vscode from 'vscode';
 import type {Unread} from './unread';
 import {ExpiredRevisionError, Tasks, type Task, type TaskList} from '@cto.af/tasks';
@@ -150,7 +151,7 @@ export class Projects implements vscode.TreeDataProvider<Item>, vscode.Disposabl
         const {task} = item;
         const node = new vscode.TreeItem(`${task.id}  ${task.description.split(/\r?\n/, 1)[0]}`);
         node.id = task.uuid;
-        node.contextValue = 'task';
+        node.contextValue = sourceLocation(task.description) ? 'taskSource' : 'task';
         if (this.unread.isNew(task)) {
             node.description = 'New';
             node.iconPath = new vscode.ThemeIcon('circle-filled', new vscode.ThemeColor('list.highlightForeground'));

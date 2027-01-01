@@ -3,6 +3,7 @@ import {mkdir} from 'node:fs/promises';
 import * as path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import * as vscode from 'vscode';
+import {openSource, sourceLocation} from '../source';
 import {Tasks} from '@cto.af/tasks';
 import {activeAgents, chooseAssistant, currentPrompt, destination, pasteCodexDraft} from '../handoff';
 import type {Projects, Row, Project, Item} from '../projects';
@@ -114,9 +115,16 @@ suite('Project Tasks', () => {
         assert.equal(list.get('0').description, 'Review constants\n' + expected);
         assert.equal(nested.count(), 0);
         assert.equal(source.document.getText(), original);
-        list.remove('0');
         await waitFor(() => !hasTab(draft.document) && vscode.window.activeTextEditor?.document === source.document);
 
+        assert.equal(projects.getTreeItem(rows()[0]).contextValue, 'taskSource');
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        await execute('openSource', rows()[0]);
+        const opened = vscode.window.activeTextEditor!;
+        assert.equal(opened.document.uri.toString(), file.toString());
+        assert.equal(opened.document.getText(opened.selection), '  const a = 1;\n  const b = 2;');
+
+        list.remove('0');
         const again = await vscode.window.showTextDocument(file);
         again.selection = new vscode.Selection(1, 2, 1, 7);
         await execute('fromSelection');
@@ -127,6 +135,14 @@ suite('Project Tasks', () => {
         list.remove('0');
         await waitFor(() => !hasTab(single) && vscode.window.activeTextEditor?.document === source.document);
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    });
+
+    test('source links reject unsafe paths and report missing files', async () => {
+        assert.deepEqual(sourceLocation('[Source](a.ts#L2)'), {file: 'a.ts', first: 2, last: 2});
+        for (const file of ['%2e%2e/file', '/absolute', 'C:%5Cfile', '%zz']) {
+            assert.equal(sourceLocation(`[Source](${file}#L1)`), undefined);
+        }
+        await assert.rejects(openSource(root, '[Source](missing.ts#L1)'), /Cannot find source file: missing.ts/);
     });
 
     test('watch external changes, exclude global tasks and protect reused IDs', async () => {

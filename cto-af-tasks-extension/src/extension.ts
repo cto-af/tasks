@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import {openSource} from './source';
 import {sendTask} from './handoff';
 import {Unread} from './unread';
 import {TaskEditors, explain} from './editor';
@@ -65,6 +66,11 @@ export async function activate(context: vscode.ExtensionContext) {
             const project = await projects.chooseProject(item);
             if (project) {
                 await editors.open(project);
+            }
+        }),
+        command<Row>('openSource', async row => {
+            if (row) {
+                await openSource(projects.resolve(row.project).folder, row.task.description);
             }
         }),
         command<Row>('edit', async item => {
