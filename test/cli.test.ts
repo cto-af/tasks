@@ -614,6 +614,22 @@ test('multi-delete JSON returns snapshots in argument order after commit', async
   assert.deepEqual(JSON.parse(await run(['rm', '-gj', '1', '0'])), [b, a]);
 });
 
+test('add appends project-relative source links', async t => {
+  const {dir} = await fixture(t);
+  const file = path.join(dir, 'src', 'example (#1).ts');
+  const args = ['a', '-C', dir, '-f', file, '--line', '12', '-j'];
+  const task = JSON.parse(await run(args, 'Review\nthis\r\n'));
+  assert.equal(task.description, 'Review\nthis\n\n[Source](src/example%20%28%231%29.ts#L12)');
+  const batch = JSON.parse(await run(['add', '--file', 'a.ts', '--batch', '-j'], '["a","b"]'));
+  assert.deepEqual(batch.map((item: {description: string}) => item.description), ['a\n\n[Source](a.ts#L1)', 'b\n\n[Source](a.ts#L1)']);
+  await assert.rejects(run(args, ' '), /Empty task/u);
+  await assert.rejects(run(['add', '--line', '2']), /requires --file/u);
+  await assert.rejects(run(['add', '-f', '../outside']), /inside the project/u);
+  for (const line of ['0', '-1', '1.2', '9007199254740992']) {
+    await assert.rejects(run(['add', '-f', 'a.ts', '--line', line]), /positive integer/u);
+  }
+});
+
 test('batch creation returns committed tasks in input order and reuses gaps', async t => {
   await fixture(t);
   const args = ['add', '--batch', '-g'];

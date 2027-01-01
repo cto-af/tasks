@@ -220,3 +220,38 @@ export async function listWrapper(width: number): Promise<
     return wrapper.wrap(description);
   };
 }
+
+/**
+ * Format a project-relative source link for the Tasks Sidebar.
+ *
+ * @param file Source filename.
+ * @param line One-based source line.
+ * @param directory Selected project folder.
+ * @returns A Markdown link when a file was specified.
+ * @throws If the source options are invalid.
+ */
+export function sourceLink(
+  file?: string,
+  line?: string,
+  directory = process.cwd()
+): string | undefined {
+  if (file === undefined) {
+    if (line !== undefined) {
+      throw new Error('--line requires --file');
+    }
+    return undefined;
+  }
+  const number = line ?? '1';
+  if (!/^[1-9]\d*$/u.test(number) || !Number.isSafeInteger(Number(number))) {
+    throw new Error('--line must be a positive integer');
+  }
+  const relative = path.relative(directory, path.resolve(directory, file));
+  if (!relative || path.isAbsolute(relative) || relative.split(path.sep).includes('..')) {
+    throw new Error('--file must name a file inside the project');
+  }
+  const encoded = relative.split(path.sep)
+    .map(part => encodeURIComponent(part).replaceAll('(', '%28')
+      .replaceAll(')', '%29'))
+    .join('/');
+  return `[Source](${encoded}#L${number})`;
+}

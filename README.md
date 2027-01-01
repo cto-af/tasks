@@ -60,6 +60,10 @@ The editor defaults to `$EDITOR`, then `$VISUAL`, then `vi`.
 
 ## Scripting
 
+Use `t add -f src/parser.ts --line 12 "Review parser"` to append a Markdown
+source link for the VS Code sidebar. Paths are relative to the selected
+directory. The line defaults to 1. With `--batch`, each task gets the link.
+
 Use `--batch` to add a JSON array of descriptions in one transaction.
 Batch additions and multi-task deletions either succeed together or leave
 the list unchanged.
