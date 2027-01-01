@@ -48,9 +48,11 @@ add in this sidebar start as read.
   task immediately and frees its ID.
 - Click **Undo Last Task Change** in the toolbar to undo the most recent
   addition, saved edit or completion. Undo history covers the last 100
-  changes across folders in this window.
+  changes across folders in this window. Click **Redo Last Task Change**
+  to reapply an undone change. Adding, saving or completing another task
+  in this window clears redo history.
   Restoring a completed task preserves its author and creation time. If its
-  ID was reused, the task gets another ID. Undo skips conflicting changes
+  ID was reused, the task gets another ID. Undo and redo skip conflicting changes
   and cannot restore a removal after its history has been pruned.
 - Hover for the full description, creation time and author. Use **Refresh**
   to reconnect if a watch stops.

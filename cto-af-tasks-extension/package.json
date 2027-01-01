@@ -73,6 +73,13 @@
         "icon": "$(discard)"
       },
       {
+        "command": "cto-af-tasks-extension.redo",
+        "title": "Redo Last Task Change",
+        "category": "Project Tasks",
+        "enablement": "ctoAfTasks.canRedo",
+        "icon": "$(redo)"
+      },
+      {
         "command": "cto-af-tasks-extension.addHere",
         "title": "Add Task Here",
         "category": "Project Tasks",
@@ -150,6 +157,11 @@
           "command": "cto-af-tasks-extension.undo",
           "when": "view == ctoAfTasks.list",
           "group": "navigation@4"
+        },
+        {
+          "command": "cto-af-tasks-extension.redo",
+          "when": "view == ctoAfTasks.list",
+          "group": "navigation@5"
         },
         {
           "command": "cto-af-tasks-extension.add",

@@ -69,6 +69,7 @@ export async function activate(context: vscode.ExtensionContext) {
             }
         }),
         command('undo', async () => history.undo()),
+        command('redo', async () => history.redo()),
         command('refresh', () => projects.reload()),
         command<Project>('add', async item => {
             const project = await projects.chooseProject(item);

@@ -6,24 +6,37 @@ import type {Unread} from './unread';
 type Change = {before: Task; after?: Task} | {before?: undefined; after: Task};
 
 export class TaskHistory {
-    private readonly stack: Change[] = [];
+    private readonly undoStack: Change[] = [];
+    private readonly redoStack: Change[] = [];
 
     constructor(private readonly projects: Projects, private readonly unread: Unread) {}
 
     record(change: Change): void {
-        this.stack.push(change);
-        if (this.stack.length > 100) {
-            this.stack.shift();
+        this.redoStack.length = 0;
+        this.undoStack.push(change);
+        if (this.undoStack.length > 100) {
+            this.undoStack.shift();
         }
         this.updateContext();
     }
 
     private updateContext(): void {
-        void vscode.commands.executeCommand('setContext', 'ctoAfTasks.canUndo', this.stack.length > 0);
+        void vscode.commands.executeCommand('setContext', 'ctoAfTasks.canUndo', this.undoStack.length > 0);
+        void vscode.commands.executeCommand('setContext', 'ctoAfTasks.canRedo', this.redoStack.length > 0);
     }
 
     undo(): void {
-        const change = this.stack.at(-1);
+        this.reverse(this.undoStack, this.redoStack, 'undo');
+    }
+
+    redo(): void {
+        this.reverse(this.redoStack, this.undoStack, 'redo');
+    }
+
+    // Both stacks contain changes to reverse. Save the actual inverse so
+    // the next operation uses the new version and any reassigned task ID.
+    private reverse(source: Change[], destination: Change[], action: 'undo' | 'redo'): void {
+        const change = source.at(-1);
         if (!change) {
             return;
         }
@@ -31,21 +44,22 @@ export class TaskHistory {
         const cwd = (before ?? change.after).cwd;
         const project = this.projects.folders.find(folder => folder.list.cwd === cwd);
         if (!project) {
-            this.stack.pop();
+            source.pop();
             this.updateContext();
-            throw new Error('Skipped undo because the task folder is no longer open.');
+            throw new Error(`Skipped ${action} because the task folder is no longer open.`);
         }
 
         const {list} = project;
         try {
             if (!before) {
-                list.remove(change.after);
+                destination.push({before: list.remove(change.after)});
             } else {
                 const restored = after ? list.edit(after, before.description) : list.restore(before);
+                destination.push({before: after, after: restored});
                 this.unread.markSeen(restored);
                 // Rebind only the exact previous snapshot. An intervening CLI
-                // edit must still cause a conflict on the next undo.
-                const previous = this.stack.find(entry =>
+                // edit must still cause a conflict on the next operation.
+                const previous = source.find(entry =>
                     entry.after?.uuid === before.uuid && entry.after.version === before.version);
                 if (previous) {
                     previous.after = restored;
@@ -55,11 +69,11 @@ export class TaskHistory {
                         `Restored task ${before.id} as ${restored.id} because its ID was reused.`);
                 }
             }
-            this.stack.pop();
+            source.pop();
         } catch (error) {
             if (error instanceof VersionConflictError) {
-                this.stack.pop();
-                throw new Error('Skipped undo because the task changed or its removal history expired.');
+                source.pop();
+                throw new Error(`Skipped ${action} because the task changed or its removal history expired.`);
             }
             throw error;
         } finally {

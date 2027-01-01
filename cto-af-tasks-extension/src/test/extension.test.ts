@@ -99,7 +99,7 @@ suite('Project Tasks', () => {
         }
     });
 
-    test('undo completion, saved edit and addition across refresh and ID reuse', async () => {
+    test('undo and redo completion, saved edit and addition across refresh and ID reuse', async () => {
         const list = await owner.directory(root.uri.fsPath);
         await execute('add');
         const draft = vscode.window.activeTextEditor!;
@@ -123,8 +123,53 @@ suite('Project Tasks', () => {
         assert.equal(list.get('1').description, 'Original');
         await execute('undo');
         assert.equal(list.count(), 1);
+        for (let cycle = 0; cycle < 2; cycle++) {
+            await execute('redo');
+            assert.equal(list.get('1').uuid, original.uuid);
+            assert.equal(list.get('1').description, 'Original');
+            await execute('redo');
+            assert.equal(list.get('1').description, 'Original!');
+            await execute('redo');
+            assert.equal(list.count(), 1);
+            await execute('undo');
+            await execute('undo');
+            await execute('undo');
+            assert.equal(list.count(), 1);
+        }
         assert.deepEqual(list.get('0'), replacement);
         list.remove(replacement);
+        await execute('refresh');
+    });
+
+    test('a new completion clears redo history', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        const [first, second] = list.addMany(['first', 'second']);
+        await execute('refresh');
+        await execute('done', rows()[0]);
+        await execute('undo');
+        await execute('done', rows().find(row => row.task.uuid === second.uuid));
+        await execute('redo');
+        assert.equal(list.get(first.id).uuid, first.uuid);
+        assert.equal(list.count(), 1);
+        list.remove(first.id);
+        await execute('refresh');
+    });
+
+    test('redo cannot complete an externally edited task or a replacement', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        for (const replace of [false, true]) {
+            const task = list.add('original');
+            await execute('refresh');
+            await execute('done', rows()[0]);
+            await execute('undo');
+            if (replace) {
+                list.remove(task.id);
+            }
+            const current = replace ? list.add('replacement') : list.edit(task.id, 'external');
+            await execute('redo');
+            assert.deepEqual(list.get(task.id), current);
+            list.remove(current);
+        }
         await execute('refresh');
     });
 
