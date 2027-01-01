@@ -60,9 +60,12 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
         private readonly seen: (task: Task) => void,
     ) {}
 
-    async fromSelection(): Promise<void> {
+    async fromSource(mode: 'cursor' | 'selection'): Promise<void> {
         const source = vscode.window.activeTextEditor;
-        if (!source || source.selection.isEmpty || source.document.uri.scheme !== 'file') {
+        if (!source || source.document.uri.scheme !== 'file') {
+            throw new Error('Open a project file first.');
+        }
+        if (mode === 'selection' && source.selection.isEmpty) {
             throw new Error('Select text in a project file first.');
         }
         const {document, selection} = source;
@@ -75,6 +78,14 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
         const file = vscode.workspace.asRelativePath(document.uri, false).split(sep)
             .map(part => encodeURIComponent(part).replaceAll('(', '%28').replaceAll(')', '%29'))
             .join('/');
+        const start = new vscode.Position(0, 0);
+        if (mode === 'cursor') {
+            // Start clean so Auto Save cannot create a task from the link alone.
+            const text = `\n\n[Source](${file}#L${selection.active.line + 1})`;
+            const editor = await this.open(project, undefined, text);
+            editor.selection = new vscode.Selection(start, start);
+            return;
+        }
         const first = selection.start.line + 1;
         // The end is exclusive when a selection stops at the start of a line.
         const last = selection.end.line + (selection.end.character === 0 ? 0 : 1);
@@ -87,7 +98,6 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
         const text = `${selected}\n\n[Source](${file}#${lines})`;
         const editor = await this.open(project);
         // Insert as an edit so Save works even if the user makes no changes.
-        const start = new vscode.Position(0, 0);
         if (!await editor.edit(edit => edit.insert(start, text))) {
             throw new Error('Could not insert the selection into the task draft.');
         }
@@ -95,11 +105,11 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
         editor.revealRange(editor.selection);
     }
 
-    async open(project: Project, task?: Task): Promise<vscode.TextEditor> {
+    async open(project: Project, task?: Task, text = task?.description ?? ''): Promise<vscode.TextEditor> {
         const name = task ? 'Task ' + task.id : 'New Task';
         const uri = vscode.Uri.from({scheme: 'cto-af-task', path: `/${randomUUID()}/${name}.md`});
         this.drafts.set(uri.toString(), {
-            project, task, bytes: Buffer.from(task?.description ?? ''), modified: Date.now(),
+            project, task, bytes: Buffer.from(text), modified: Date.now(),
         });
         try {
             const document = await vscode.workspace.openTextDocument(uri);

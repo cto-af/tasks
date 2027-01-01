@@ -54,6 +54,12 @@
     ],
     "commands": [
       {
+        "command": "cto-af-tasks-extension.addHere",
+        "title": "Add Task Here",
+        "category": "Project Tasks",
+        "enablement": "!editorHasSelection && resourceScheme == file"
+      },
+      {
         "command": "cto-af-tasks-extension.fromSelection",
         "title": "Create Task from Selection",
         "category": "Project Tasks",
@@ -109,6 +115,11 @@
         }
       ],
       "editor/context": [
+        {
+          "command": "cto-af-tasks-extension.addHere",
+          "when": "!editorHasSelection && resourceScheme == file",
+          "group": "1_modification"
+        },
         {
           "command": "cto-af-tasks-extension.fromSelection",
           "when": "editorHasSelection && resourceScheme == file",

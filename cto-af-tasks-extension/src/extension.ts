@@ -61,7 +61,8 @@ export async function activate(context: vscode.ExtensionContext) {
         view.onDidExpandElement(({element}) => changeExpansion(element, false)),
         vscode.workspace.registerFileSystemProvider('cto-af-task', editors, {isCaseSensitive: true}),
         vscode.workspace.onDidChangeWorkspaceFolders(() => projects.reload()),
-        command('fromSelection', () => editors.fromSelection()),
+        command('addHere', () => editors.fromSource('cursor')),
+        command('fromSelection', () => editors.fromSource('selection')),
         command('find', async () => {
             const row = await findTask(projects);
             if (row) {

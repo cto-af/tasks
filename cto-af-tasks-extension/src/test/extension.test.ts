@@ -140,6 +140,28 @@ suite('Project Tasks', () => {
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
     });
 
+    test('Add Task Here starts a clean draft above the cursor line link', async () => {
+        const file = vscode.Uri.joinPath(root.uri, 'here #1.ts');
+        await vscode.workspace.fs.writeFile(file, Buffer.from('first\nsecond\nthird'));
+        const source = await vscode.window.showTextDocument(file);
+        source.selection = new vscode.Selection(1, 0, 1, 0);
+        await execute('addHere');
+        const draft = vscode.window.activeTextEditor!;
+        const link = '\n\n[Source](here%20%231.ts#L2)';
+        assert.equal(draft.document.getText(), link);
+        assert.equal(draft.document.languageId, 'markdown');
+        assert.equal(draft.document.isDirty, false);
+        assert.ok(draft.selection.isEmpty && draft.selection.active.isEqual(new vscode.Position(0, 0)));
+        const list = await owner.directory(root.uri.fsPath);
+        assert.equal(list.count(), 0);
+        await draft.edit(edit => edit.insert(draft.selection.active, 'Review'));
+        assert.ok(await draft.document.save());
+        assert.equal(list.get('0').description, 'Review' + link);
+        await waitFor(() => !hasTab(draft.document));
+        list.remove('0');
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    });
+
     test('source links reject unsafe paths and report missing files', async () => {
         assert.deepEqual(sourceLocation('[Source](a.ts#L2)'), {file: 'a.ts', first: 2, last: 2});
         for (const file of ['%2e%2e/file', '/absolute', 'C:%5Cfile', '%zz']) {

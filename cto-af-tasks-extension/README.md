@@ -17,6 +17,8 @@ add in this sidebar start as read.
 - **Add** with **+** or press **⌃⌘T** on macOS or **Shift+Alt+T** on
   Windows and Linux from anywhere in VS Code. Type your task and save.
   Hover over **+** to see your current shortcut.
+- **Add Task Here** by right-clicking in a project file with no text selected.
+  Type your task above the source link to the current line, then save.
 - **Create Task from Selection** by right-clicking selected text in a project
   file. The selected text comes first so it appears in the task list.
   The draft ends with a Markdown link labeled **Source** pointing to a
