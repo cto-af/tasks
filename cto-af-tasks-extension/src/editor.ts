@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {sep} from 'node:path';
 import * as vscode from 'vscode';
 import {TaskNotFoundError, VersionConflictError, type Task} from '@cto.af/tasks';
 import type {Project, Projects} from './projects';
@@ -8,6 +9,7 @@ interface Draft {
     task?: Task;
     bytes: Uint8Array;
     modified: number;
+    closeAfterSave?: vscode.Tab;
 }
 
 export function explain(error: unknown): string {
@@ -26,12 +28,74 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
         this.drafts.delete(document.uri.toString());
     });
 
+    // Capture the tab before writeFile turns a new draft into an existing task.
+    private readonly saving = vscode.workspace.onWillSaveTextDocument(({document, reason}) => {
+        const draft = this.drafts.get(document.uri.toString());
+        if (!draft) {
+            return;
+        }
+        draft.closeAfterSave = undefined;
+        if (!draft.task && reason === vscode.TextDocumentSaveReason.Manual) {
+            const groups = vscode.window.tabGroups;
+            draft.closeAfterSave = [groups.activeTabGroup, ...groups.all]
+                .flatMap(group => group.tabs)
+                .find(tab => tab.input instanceof vscode.TabInputText &&
+                    tab.input.uri.toString() === document.uri.toString());
+        }
+    });
+    private readonly saved = vscode.workspace.onDidSaveTextDocument(document => {
+        const draft = this.drafts.get(document.uri.toString());
+        if (!draft?.closeAfterSave) {
+            return;
+        }
+        const tab = draft.closeAfterSave;
+        draft.closeAfterSave = undefined;
+        if (draft.task && !document.isDirty) {
+            void vscode.window.tabGroups.close(tab);
+        }
+    });
+
     constructor(
         private readonly projects: Projects,
         private readonly seen: (task: Task) => void,
     ) {}
 
-    async open(project: Project, task?: Task): Promise<void> {
+    async fromSelection(): Promise<void> {
+        const source = vscode.window.activeTextEditor;
+        if (!source || source.selection.isEmpty || source.document.uri.scheme !== 'file') {
+            throw new Error('Select text in a project file first.');
+        }
+        const {document, selection} = source;
+        const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+        const project = this.projects.folders.find(item => item.folder.uri.toString() === folder?.uri.toString());
+        if (!project) {
+            throw new Error('Open the file’s workspace folder before creating a task.');
+        }
+
+        const file = vscode.workspace.asRelativePath(document.uri, false).split(sep)
+            .map(part => encodeURIComponent(part).replaceAll('(', '%28').replaceAll(')', '%29'))
+            .join('/');
+        const first = selection.start.line + 1;
+        // The end is exclusive when a selection stops at the start of a line.
+        const last = selection.end.line + (selection.end.character === 0 ? 0 : 1);
+        const lines = first === last ? `L${first}` : `L${first}-L${last}`;
+        // Keep code indentation, but don't let a leading blank line hide the preview.
+        const selected = document.getText(selection).replace(/^(?:[ \t]*\r?\n)+/u, '').replace(/[\r\n]+$/u, '');
+        if (!selected.trim()) {
+            throw new Error('Select some nonblank text first.');
+        }
+        const text = `${selected}\n\n[Source](${file}#${lines})`;
+        const editor = await this.open(project);
+        // Insert as an edit so Save works even if the user makes no changes.
+        const start = new vscode.Position(0, 0);
+        if (!await editor.edit(edit => edit.insert(start, text))) {
+            throw new Error('Could not insert the selection into the task draft.');
+        }
+        editor.selection = new vscode.Selection(start, start);
+        editor.revealRange(editor.selection);
+    }
+
+    async open(project: Project, task?: Task): Promise<vscode.TextEditor> {
         const name = task ? 'Task ' + task.id : 'New Task';
         const uri = vscode.Uri.from({scheme: 'cto-af-task', path: `/${randomUUID()}/${name}.txt`});
         this.drafts.set(uri.toString(), {
@@ -39,7 +103,7 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
         });
         try {
             const document = await vscode.workspace.openTextDocument(uri);
-            await vscode.window.showTextDocument(document, {preview: false});
+            return await vscode.window.showTextDocument(document, {preview: false});
         } catch (error) {
             this.drafts.delete(uri.toString());
             throw error;
@@ -87,6 +151,8 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
     rename(): never { throw vscode.FileSystemError.NoPermissions(); }
 
     dispose(): void {
+        this.saving.dispose();
+        this.saved.dispose();
         this.close.dispose();
         this.events.dispose();
         this.drafts.clear();

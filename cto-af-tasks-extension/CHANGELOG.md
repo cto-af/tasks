@@ -6,3 +6,5 @@
 - Add and edit multiline tasks, and check them off from the sidebar.
 - Prepare task prompts for active Codex, Claude Code and GitHub Copilot extensions.
 - Highlight new tasks and retain unread counts for collapsed folders.
+- Create editable task drafts with selected text first and a Markdown source reference at the end.
+- Close new task drafts after a successful manual save.

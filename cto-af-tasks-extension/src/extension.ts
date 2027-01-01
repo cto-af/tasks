@@ -59,6 +59,7 @@ export async function activate(context: vscode.ExtensionContext) {
         view.onDidExpandElement(({element}) => changeExpansion(element, false)),
         vscode.workspace.registerFileSystemProvider('cto-af-task', editors, {isCaseSensitive: true}),
         vscode.workspace.onDidChangeWorkspaceFolders(() => projects.reload()),
+        command('fromSelection', () => editors.fromSelection()),
         command('refresh', () => projects.reload()),
         command<Project>('add', async item => {
             const project = await projects.chooseProject(item);

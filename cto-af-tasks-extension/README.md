@@ -12,6 +12,11 @@ Unread counts survive restarts. Existing tasks on first use and tasks you
 add in this sidebar start as read.
 
 - **Add** with **+**, type your task in the editor, and save.
+- **Create Task from Selection** by right-clicking selected text in a project
+  file. The selected text comes first so it appears in the task list.
+  The draft ends with a Markdown link labeled **Source** pointing to a
+  location like `src/parser.ts#L12-L18`. Paths are relative to the workspace
+  folder containing the file, which also owns the task.
 - **Edit** with the pencil beside a task. Save to apply changes.
 - **Send Task to Assistant…** with the paper airplane beside a task. Choose
   an active Codex, Claude Code or GitHub Copilot extension on first use.
@@ -29,7 +34,9 @@ add in this sidebar start as read.
 - Hover for the full description, creation time and author. Use **Refresh**
   to reconnect if a watch stops.
 
-Editors support multiple lines. VS Code Auto Save also saves task changes.
+Manually saving a new task closes its draft, including when created from
+a selection. Editing an existing task, Auto Save and failed saves leave
+the editor open.
 If a task changes elsewhere while you edit, the save fails and your draft
 stays open. Copy your changes before reopening the task.
 

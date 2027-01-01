@@ -7,6 +7,11 @@ import {Tasks} from '@cto.af/tasks';
 import {activeAgents, chooseAssistant, currentPrompt, destination, pasteCodexDraft} from '../handoff';
 import type {Projects, Row, Project, Item} from '../projects';
 
+function hasTab(document: vscode.TextDocument): boolean {
+    return vscode.window.tabGroups.all.some(group => group.tabs.some(tab =>
+        tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === document.uri.toString()));
+}
+
 async function waitFor(condition: () => boolean) {
     for (let i = 0; i < 100; ++i) {
         if (condition()) {
@@ -54,7 +59,7 @@ suite('Project Tasks', () => {
         const list = await owner.directory(root.uri.fsPath);
         assert.equal(list.get('0').description, 'First\nSecond');
         assert.equal(projects.getTreeItem(rows()[0]).checkboxState, vscode.TreeItemCheckboxState.Unchecked);
-        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        await waitFor(() => !hasTab(editor.document));
         await execute('edit', rows()[0]);
         const edit = vscode.window.activeTextEditor!;
         assert.equal(edit.document.getText(), 'First\nSecond');
@@ -62,10 +67,49 @@ suite('Project Tasks', () => {
         await edit.edit(change => change.insert(new vscode.Position(1, 6), '!'));
         assert.ok(await edit.document.save());
         assert.equal(list.get('0').description, 'First\nSecond!');
+        assert.equal(vscode.window.activeTextEditor?.document, edit.document);
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
         await execute('done', rows()[0]);
         assert.equal(list.count(), 0);
         assert.equal(rows().length, 0);
+    });
+
+    test('create an editable selection draft scoped to the source workspace folder', async () => {
+        const folder = vscode.Uri.joinPath(root.uri, 'src');
+        await vscode.workspace.fs.createDirectory(folder);
+        const file = vscode.Uri.joinPath(folder, 'example file (#1).ts');
+        const original = 'before\n  const a = 1;\n  const b = 2;\nafter';
+        await vscode.workspace.fs.writeFile(file, Buffer.from(original));
+        const list = await owner.directory(root.uri.fsPath);
+        const nested = await owner.directory(folder.fsPath);
+        const source = await vscode.window.showTextDocument(file);
+        source.selection = new vscode.Selection(3, 0, 1, 0);
+        await execute('fromSelection');
+        const draft = vscode.window.activeTextEditor!;
+        const link = 'src/example%20file%20%28%231%29.ts';
+        const expected = `  const a = 1;\n  const b = 2;\n\n[Source](${link}#L2-L3)`;
+        assert.equal(draft.document.uri.scheme, 'cto-af-task');
+        assert.equal(draft.document.getText(), expected);
+        assert.ok(draft.document.isDirty);
+        assert.equal(list.count(), 0);
+        await draft.edit(change => change.insert(new vscode.Position(0, 0), 'Review constants\n'));
+        assert.ok(await draft.document.save());
+        assert.equal(list.get('0').description, 'Review constants\n' + expected);
+        assert.equal(nested.count(), 0);
+        assert.equal(source.document.getText(), original);
+        list.remove('0');
+        await waitFor(() => !hasTab(draft.document) && vscode.window.activeTextEditor?.document === source.document);
+
+        const again = await vscode.window.showTextDocument(file);
+        again.selection = new vscode.Selection(1, 2, 1, 7);
+        await execute('fromSelection');
+        const single = vscode.window.activeTextEditor!.document;
+        assert.ok(await single.save());
+        assert.equal(list.get('0').description, `const\n\n[Source](${link}#L2)`);
+        assert.equal(projects.getTreeItem(rows()[0]).label, '0  const');
+        list.remove('0');
+        await waitFor(() => !hasTab(single) && vscode.window.activeTextEditor?.document === source.document);
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
     });
 
     test('watch external changes, exclude global tasks and protect reused IDs', async () => {
@@ -96,6 +140,7 @@ suite('Project Tasks', () => {
         const changed = list.edit(original, 'external edit');
         await assert.rejects(async () => vscode.workspace.fs.writeFile(uri, Buffer.from('stale edit')));
         assert.equal(list.get(original.id).description, 'external edit');
+        assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), uri.toString());
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
         list.remove(changed);
     });
@@ -109,7 +154,7 @@ suite('Project Tasks', () => {
         await editor.edit(change => change.insert(new vscode.Position(0, 0), 'local'));
         assert.ok(await editor.document.save());
         assert.equal(view.badge?.value ?? 0, 0);
-        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        await waitFor(() => !hasTab(editor.document));
         list.remove('0');
         await waitFor(() => !view.visible && rows().length === 0);
         const [first, second] = list.addMany(['first unread', 'second unread']);
@@ -211,6 +256,29 @@ suite('Project Tasks', () => {
         list.remove(replacement);
     });
 
+    test('Auto Save creates a task without closing its editor', async () => {
+        const files = vscode.workspace.getConfiguration('files');
+        const target = vscode.ConfigurationTarget.Workspace;
+        const list = await owner.directory(root.uri.fsPath);
+        try {
+            await files.update('autoSaveDelay', 100, target);
+            await files.update('autoSave', 'afterDelay', target);
+            await execute('add');
+            const editor = vscode.window.activeTextEditor!;
+            await editor.edit(change => change.insert(new vscode.Position(0, 0), 'Keep typing'));
+            await waitFor(() => !editor.document.isDirty && list.count() === 1);
+            assert.equal(vscode.window.activeTextEditor?.document, editor.document);
+            await editor.edit(change => change.insert(new vscode.Position(0, 11), '!'));
+            await waitFor(() => list.get('0').description === 'Keep typing!');
+            assert.equal(list.count(), 1);
+            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+            list.remove('0');
+        } finally {
+            await files.update('autoSave', undefined, target);
+            await files.update('autoSaveDelay', undefined, target);
+        }
+    });
+
     test('collapsed folders retain their badge until expanded', async () => {
         const dir = path.join(root.uri.fsPath, 'collapsed');
         await mkdir(dir);
@@ -238,6 +306,7 @@ suite('Project Tasks', () => {
         assert.equal(projects.getTreeItem(restored.items[0]).description, undefined);
         assert.equal(projects.getTreeItem(restored.items[1]).description, 'New');
         assert.equal(projects.getTreeItem(restored).description, '2');
+        await projects.reload([root]);
     });
 
     test('group roots and stop watching removed folders', async () => {
