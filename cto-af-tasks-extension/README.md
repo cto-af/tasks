@@ -46,6 +46,12 @@ add in this sidebar start as read.
   **Copy Prompt** and paste it into the chat.
 - **Complete** with the checkbox or **Mark Task as Done**. This removes the
   task immediately and frees its ID.
+- Click **Undo Last Task Change** in the toolbar to undo the most recent
+  addition, saved edit or completion. Undo history covers the last 100
+  changes across folders in this window.
+  Restoring a completed task preserves its author and creation time. If its
+  ID was reused, the task gets another ID. Undo skips conflicting changes
+  and cannot restore a removal after its history has been pruned.
 - Hover for the full description, creation time and author. Use **Refresh**
   to reconnect if a watch stops.
 

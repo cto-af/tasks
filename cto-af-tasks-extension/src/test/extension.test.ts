@@ -99,6 +99,51 @@ suite('Project Tasks', () => {
         }
     });
 
+    test('undo completion, saved edit and addition across refresh and ID reuse', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        await execute('add');
+        const draft = vscode.window.activeTextEditor!;
+        await draft.edit(edit => edit.insert(new vscode.Position(0, 0), 'Original'));
+        assert.ok(await draft.document.save());
+        await waitFor(() => !hasTab(draft.document));
+        const original = list.get('0');
+        await execute('edit', rows()[0]);
+        const editor = vscode.window.activeTextEditor!;
+        await editor.edit(edit => edit.insert(new vscode.Position(0, 8), '!'));
+        assert.ok(await editor.document.save());
+        await waitFor(() => !hasTab(editor.document));
+        await view.receive({action: 'done', ...tasks()[0]});
+        assert.equal(list.count(), 0);
+        const replacement = list.add('replacement');
+        await execute('refresh');
+        await execute('undo');
+        assert.equal(list.get('1').uuid, original.uuid);
+        assert.equal(list.get('1').description, 'Original!');
+        await execute('undo');
+        assert.equal(list.get('1').description, 'Original');
+        await execute('undo');
+        assert.equal(list.count(), 1);
+        assert.deepEqual(list.get('0'), replacement);
+        list.remove(replacement);
+        await execute('refresh');
+    });
+
+    test('undo never overwrites an intervening external edit', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        const original = list.add('original');
+        await execute('refresh');
+        await execute('edit', rows()[0]);
+        const editor = vscode.window.activeTextEditor!;
+        await editor.edit(edit => edit.insert(new vscode.Position(0, 8), '!'));
+        assert.ok(await editor.document.save());
+        await waitFor(() => !hasTab(editor.document));
+        const changed = list.edit(original.id, 'external');
+        await execute('undo');
+        assert.deepEqual(list.get(original.id), changed);
+        list.remove(changed);
+        await execute('refresh');
+    });
+
     test('save a multiline task, edit it, and complete it', async () => {
         await execute('add');
         const editor = vscode.window.activeTextEditor!;

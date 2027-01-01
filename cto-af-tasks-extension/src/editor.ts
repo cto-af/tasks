@@ -57,7 +57,7 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
 
     constructor(
         private readonly projects: Projects,
-        private readonly seen: (task: Task) => void,
+        private readonly savedTask: (after: Task, before?: Task) => void,
     ) {}
 
     async fromSource(mode: 'cursor' | 'selection'): Promise<void> {
@@ -140,6 +140,7 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
     writeFile(uri: vscode.Uri, bytes: Uint8Array): void {
         const draft = this.draft(uri);
         const project = this.projects.resolve(draft.project);
+        const before = draft.task;
         const text = Buffer.from(bytes).toString('utf8');
         try {
             draft.task = draft.task ? project.list.edit(draft.task, text) : project.list.add(text);
@@ -147,7 +148,7 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
             this.projects.refresh(project);
             throw vscode.FileSystemError.Unavailable(explain(error));
         }
-        this.seen(draft.task);
+        this.savedTask(draft.task, before);
         draft.bytes = bytes.slice();
         draft.modified = Math.max(Date.now(), draft.modified + 1);
         this.projects.refresh(project);

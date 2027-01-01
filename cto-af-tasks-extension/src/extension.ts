@@ -3,6 +3,7 @@ import {openSource} from './source';
 import {findTask} from './find';
 import {sendTask} from './handoff';
 import {Sidebar, type Reference} from './sidebar';
+import {TaskHistory} from './undo';
 import {Unread} from './unread';
 import {TaskEditors, explain} from './editor';
 import {Projects, type Project, type Row} from './projects';
@@ -11,7 +12,11 @@ export async function activate(context: vscode.ExtensionContext) {
     const unread = new Unread(context.workspaceState, () => projects.redraw());
     const projects = new Projects();
     const view = new Sidebar(context.extensionUri, projects, unread, report);
-    const editors = new TaskEditors(projects, task => unread.markSeen(task));
+    const history = new TaskHistory(projects, unread);
+    const editors = new TaskEditors(projects, (after, before) => {
+        unread.markSeen(after);
+        history.record({before, after});
+    });
 
     let focused = vscode.window.state.focused;
     function setFocus(value: boolean): void {
@@ -30,7 +35,7 @@ export async function activate(context: vscode.ExtensionContext) {
     function done(row: Row): void {
         const project = projects.resolve(row.project);
         try {
-            project.list.remove(row.task);
+            history.record({before: project.list.remove(row.task)});
         } finally {
             projects.refresh(project);
         }
@@ -63,6 +68,7 @@ export async function activate(context: vscode.ExtensionContext) {
                 await view.reveal(projects.currentRow(row));
             }
         }),
+        command('undo', async () => history.undo()),
         command('refresh', () => projects.reload()),
         command<Project>('add', async item => {
             const project = await projects.chooseProject(item);
