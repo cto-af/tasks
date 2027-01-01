@@ -4,9 +4,15 @@ Open the checklist in the Activity Bar to see the same tasks as
 [`t`](https://www.npmjs.com/package/@cto.af/tasks) in your workspace folder.
 The view follows changes from the CLI and other editors automatically.
 
-The Activity Bar badge counts unread tasks across workspace folders.
-Opening Tasks in a focused window marks visible lists as read. A colored
-dot and **New** label identify arrivals for five seconds. Collapsed
+Task text wraps to fit the sidebar and preserves line breaks. Set
+`ctoAfTasks.previewLines` to change the maximum number of visible lines
+per task (default 3). Use the arrow keys to move between tasks, **Enter**
+to edit, and **Space** to complete the focused task.
+
+After you first open Tasks in a window, the Activity Bar badge counts
+unread tasks across workspace folders.
+Opening Tasks in a focused window marks visible lists as read. A dot beside
+the task ID marks new arrivals for five seconds. Collapsed
 folders show their unread count and keep it on the badge until expanded.
 Unread counts survive restarts. Existing tasks on first use and tasks you
 add in this sidebar start as read.

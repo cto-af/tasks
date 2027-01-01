@@ -7,7 +7,8 @@ import {findTask} from '../find';
 import {openSource, sourceLocation} from '../source';
 import {Tasks} from '@cto.af/tasks';
 import {activeAgents, chooseAssistant, currentPrompt, destination, offerCopy, pasteCodexDraft} from '../handoff';
-import type {Projects, Row, Project, Item} from '../projects';
+import type {Projects, Row} from '../projects';
+import type {Sidebar} from '../sidebar';
 
 function hasTab(document: vscode.TextDocument): boolean {
     return vscode.window.tabGroups.all.some(group => group.tabs.some(tab =>
@@ -26,12 +27,12 @@ async function waitFor(condition: () => boolean) {
 
 suite('Project Tasks', () => {
     let projects: Projects;
-    let view: vscode.TreeView<Item>;
+    let view: Sidebar;
     let setFocus: (focused: boolean) => void;
-    let changeExpansion: (item: Item, collapsed: boolean) => void;
     let owner: Tasks;
     let root: vscode.WorkspaceFolder;
-    const rows = () => projects.getChildren() as Row[];
+    const rows = () => projects.folders[0]?.items ?? [];
+    const tasks = () => view.folder(projects.folders[0]).tasks;
     const execute = (action: string, ...args: unknown[]) =>
         vscode.commands.executeCommand('cto-af-tasks-extension.' + action, ...args);
 
@@ -41,12 +42,11 @@ suite('Project Tasks', () => {
         owner = await Tasks.open();
         const extension = vscode.extensions.getExtension<{
             projects: Projects;
-            view: vscode.TreeView<Item>;
+            view: Sidebar;
             setFocus: typeof setFocus;
-            changeExpansion: typeof changeExpansion;
         }>('cto-af.cto-af-tasks-extension');
         assert.ok(extension);
-        ({projects, view, setFocus, changeExpansion} = await extension.activate());
+        ({projects, view, setFocus} = await extension.activate());
         await vscode.commands.executeCommand('ctoAfTasks.list.focus');
     });
 
@@ -85,14 +85,14 @@ suite('Project Tasks', () => {
         await waitFor(() => !hasTab(draft));
     });
 
-    test('highlight only the full task ID in a sidebar row', async () => {
+    test('keep task IDs separate from multiline sidebar text', async () => {
         const list = await owner.directory(root.uri.fsPath);
         const tasks = list.addMany(Array.from({length: 37}, () => '10 items\nDetails'));
         try {
             await execute('refresh');
-            assert.deepEqual(projects.getTreeItem(rows()[36]).label, {
-                label: '10  10 items', highlights: [[0, 2]],
-            });
+            const item = view.folder(projects.folders[0]).tasks[36];
+            assert.equal(item.id, '10');
+            assert.equal(item.text, '10 items\nDetails');
         } finally {
             list.removeMany(tasks);
             await execute('refresh');
@@ -108,7 +108,7 @@ suite('Project Tasks', () => {
         assert.ok(await editor.document.save());
         const list = await owner.directory(root.uri.fsPath);
         assert.equal(list.get('0').description, 'First\nSecond');
-        assert.equal(projects.getTreeItem(rows()[0]).checkboxState, vscode.TreeItemCheckboxState.Unchecked);
+        assert.equal(tasks()[0].id, list.get('0').id);
         await waitFor(() => !hasTab(editor.document));
         await execute('edit', rows()[0]);
         const edit = vscode.window.activeTextEditor!;
@@ -119,7 +119,7 @@ suite('Project Tasks', () => {
         assert.ok(await edit.document.save());
         assert.equal(list.get('0').description, 'First\nSecond!');
         await waitFor(() => !hasTab(edit.document));
-        await execute('done', rows()[0]);
+        await view.receive({action: 'done', ...tasks()[0]});
         assert.equal(list.count(), 0);
         assert.equal(rows().length, 0);
     });
@@ -150,7 +150,7 @@ suite('Project Tasks', () => {
         assert.equal(source.document.getText(), original);
         await waitFor(() => !hasTab(draft.document) && vscode.window.activeTextEditor?.document === source.document);
 
-        assert.equal(projects.getTreeItem(rows()[0]).contextValue, 'taskSource');
+        assert.equal(tasks()[0].source, true);
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
         await execute('openSource', rows()[0]);
         const opened = vscode.window.activeTextEditor!;
@@ -164,7 +164,7 @@ suite('Project Tasks', () => {
         const single = vscode.window.activeTextEditor!.document;
         assert.ok(await single.save());
         assert.equal(list.get('0').description, `const\n\n[Source](${link}#L2)`);
-        assert.deepEqual(projects.getTreeItem(rows()[0]).label, {label: '0  const', highlights: [[0, 1]]});
+        assert.equal(tasks()[0].text, single.getText());
         list.remove('0');
         await waitFor(() => !hasTab(single) && vscode.window.activeTextEditor?.document === source.document);
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
@@ -206,16 +206,34 @@ suite('Project Tasks', () => {
         const original = list.add('external');
         await waitFor(() => rows()[0]?.task.uuid === original.uuid);
         const stale = rows()[0];
+        const ref = tasks()[0];
         list.edit(original, 'changed');
         await waitFor(() => rows()[0]?.task.description === 'changed');
         list.remove(original.id);
         const replacement = list.add('replacement');
         await waitFor(() => rows()[0]?.task.uuid === replacement.uuid);
+        assert.throws(() => view.row(ref), /changed or was removed/);
         await execute('done', stale);
         assert.equal(list.get(original.id).uuid, replacement.uuid);
         assert.equal(rows().length, 1);
         list.remove(replacement);
         await waitFor(() => rows().length === 0);
+    });
+
+    test('webview reveals literal task text and rejects stale actions after edits', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        const text = '<button>Example</button> ' + 'long word '.repeat(50) + '\nNext line';
+        const task = list.add(text);
+        await execute('refresh');
+        const ref = tasks()[0];
+        assert.equal(ref.text, text);
+        await view.reveal(rows()[0]);
+        await waitFor(() => view.selected === task.uuid);
+        const edited = list.edit(task, 'Updated');
+        await view.receive({action: 'done', uuid: ref.uuid, version: ref.version});
+        assert.equal(list.get(task.id).version, edited.version);
+        list.remove(edited);
+        await execute('refresh');
     });
 
     test('reject blank or stale saves without overwriting a concurrent edit', async () => {
@@ -259,18 +277,16 @@ suite('Project Tasks', () => {
         // The extension host can be running in the background during tests.
         setFocus(true);
         assert.equal(view.badge, undefined);
-        assert.equal(projects.getTreeItem(rows()[0]).description, 'New');
-        assert.ok(projects.getTreeItem(rows()[0]).iconPath);
+        assert.equal(tasks()[0].fresh, true);
         await execute('refresh');
-        assert.equal(projects.getTreeItem(rows()[0]).description, 'New');
+        assert.equal(tasks()[0].fresh, true);
         await delay(5100);
         assert.ok(view.visible);
         assert.equal(view.badge, undefined);
-        assert.equal(projects.getTreeItem(rows()[0]).description, undefined);
-        assert.equal(projects.getTreeItem(rows()[0]).iconPath, undefined);
+        assert.equal(tasks()[0].fresh, false);
         await vscode.commands.executeCommand('workbench.view.explorer');
         await waitFor(() => !view.visible);
-        assert.equal(projects.getTreeItem(rows()[0]).description, undefined);
+        assert.equal(tasks()[0].fresh, false);
         list.edit(edited, 'seen task edited');
         await waitFor(() => rows()[0]?.task.description === 'seen task edited');
         assert.equal(view.badge, undefined);
@@ -397,22 +413,22 @@ suite('Project Tasks', () => {
         await waitFor(() => view.visible);
         setFocus(true);
         const folder = projects.folders[1];
-        changeExpansion(folder, true);
-        await waitFor(() => projects.getTreeItem(folder).collapsibleState === vscode.TreeItemCollapsibleState.Collapsed);
+        view.changeExpansion(folder, true);
+        await waitFor(() => view.folder(folder).collapsed);
         other.add('unseen');
         await waitFor(() => view.badge?.value === 1);
-        assert.equal(projects.getTreeItem(folder).description, '2 · 1 unread');
+        assert.equal(view.folder(folder).unread, 1);
         await projects.reload(folders);
         const restored = projects.folders[1];
         assert.equal(view.badge?.value, 1);
         setFocus(false);
-        changeExpansion(restored, false);
+        view.changeExpansion(restored, false);
         assert.equal(view.badge?.value, 1);
         setFocus(true);
         await waitFor(() => !view.badge);
-        assert.equal(projects.getTreeItem(restored.items[0]).description, undefined);
-        assert.equal(projects.getTreeItem(restored.items[1]).description, 'New');
-        assert.equal(projects.getTreeItem(restored).description, '2');
+        assert.equal(view.folder(restored).tasks[0].fresh, false);
+        assert.equal(view.folder(restored).tasks[1].fresh, true);
+        assert.equal(view.folder(restored).unread, 0);
         await projects.reload([root]);
     });
 
@@ -443,8 +459,8 @@ suite('Project Tasks', () => {
             assert.ok(selected);
             assert.equal(selected.task.uuid, other.uuid);
             projects.refresh(selected.project);
-            await view.reveal(projects.currentRow(selected), {select: true, focus: true});
-            await waitFor(() => (view.selection[0] as Row)?.task?.uuid === other.uuid);
+            await view.reveal(projects.currentRow(selected));
+            await waitFor(() => view.selected === other.uuid);
             second.remove(other);
             second.add('replacement');
             assert.throws(() => projects.currentRow(selected), {name: 'VersionConflictError'});
@@ -462,9 +478,9 @@ suite('Project Tasks', () => {
         const other = await owner.directory(dir);
         other.add('second folder');
         await projects.reload([root, {name: 'other', index: 1, uri: vscode.Uri.file(dir)}]);
-        const roots = projects.getChildren() as Project[];
+        const roots = projects.folders;
         assert.equal(roots.length, 2);
-        assert.equal(projects.getChildren(roots[0]).length, 0);
+        assert.equal(roots[0].items.length, 0);
         assert.equal(roots[1].items[0].task.description, 'second folder');
         const prompt = currentPrompt(projects, roots[1].items[0]);
         assert.equal(prompt, `implement task 0 in ${JSON.stringify(other.cwd)}`);
@@ -475,7 +491,7 @@ suite('Project Tasks', () => {
             }
         }
         await projects.reload([]);
-        assert.deepEqual(projects.getChildren(), []);
+        assert.deepEqual(projects.folders, []);
         await projects.reload([root]);
         assert.deepEqual(rows(), []);
     });

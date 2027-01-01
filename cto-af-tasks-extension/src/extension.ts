@@ -2,16 +2,15 @@ import * as vscode from 'vscode';
 import {openSource} from './source';
 import {findTask} from './find';
 import {sendTask} from './handoff';
+import {Sidebar, type Reference} from './sidebar';
 import {Unread} from './unread';
 import {TaskEditors, explain} from './editor';
 import {Projects, type Project, type Row} from './projects';
 
 export async function activate(context: vscode.ExtensionContext) {
     const unread = new Unread(context.workspaceState, () => projects.redraw());
-    const projects = new Projects(unread, message => { view.message = message; });
-    const view = vscode.window.createTreeView('ctoAfTasks.list', {
-        treeDataProvider: projects, manageCheckboxStateManually: true,
-    });
+    const projects = new Projects();
+    const view = new Sidebar(context.extensionUri, projects, unread, report);
     const editors = new TaskEditors(projects, task => unread.markSeen(task));
 
     let focused = vscode.window.state.focused;
@@ -20,18 +19,8 @@ export async function activate(context: vscode.ExtensionContext) {
         projects.redraw();
     }
 
-    function updateBadge(): void {
-        const count = unread.update(projects.folders, view.visible, focused);
-        view.badge = count ? {
-            value: count, tooltip: `${count} unread task${count === 1 ? '' : 's'}`,
-        } : undefined;
-    }
-
-    function changeExpansion(item: Project | Row, collapsed: boolean): void {
-        if (!('task' in item) && unread.isCollapsed(item) !== collapsed) {
-            unread.setCollapsed(item, collapsed);
-            projects.redraw();
-        }
+    function resolve(item?: Row | Reference): Row | undefined {
+        return item && 'uuid' in item ? view.row(item) : item;
     }
 
     function report(error: unknown): void {
@@ -53,12 +42,17 @@ export async function activate(context: vscode.ExtensionContext) {
     }
 
     context.subscriptions.push(
-        view, projects, editors, unread,
-        projects.onDidChangeTreeData(updateBadge),
-        view.onDidChangeVisibility(() => projects.redraw()),
+        projects, editors, unread,
+        vscode.window.registerWebviewViewProvider('ctoAfTasks.list', view, {
+            webviewOptions: {retainContextWhenHidden: true},
+        }),
+        projects.onDidChange(() => view.update(focused)),
         vscode.window.onDidChangeWindowState(state => setFocus(state.focused)),
-        view.onDidCollapseElement(({element}) => changeExpansion(element, true)),
-        view.onDidExpandElement(({element}) => changeExpansion(element, false)),
+        vscode.workspace.onDidChangeConfiguration(event => {
+            if (event.affectsConfiguration('ctoAfTasks.previewLines')) {
+                projects.redraw();
+            }
+        }),
         vscode.workspace.registerFileSystemProvider('cto-af-task', editors, {isCaseSensitive: true}),
         vscode.workspace.onDidChangeWorkspaceFolders(() => projects.reload()),
         command('addHere', () => editors.fromSource('cursor')),
@@ -66,7 +60,7 @@ export async function activate(context: vscode.ExtensionContext) {
         command('find', async () => {
             const row = await findTask(projects);
             if (row) {
-                await view.reveal(projects.currentRow(row), {select: true, focus: true});
+                await view.reveal(projects.currentRow(row));
             }
         }),
         command('refresh', () => projects.reload()),
@@ -76,43 +70,33 @@ export async function activate(context: vscode.ExtensionContext) {
                 await editors.open(project);
             }
         }),
-        command<Row>('openSource', async row => {
+        command<Row | Reference>('openSource', async item => {
+            const row = resolve(item);
             if (row) {
                 await openSource(projects.resolve(row.project).folder, row.task.description);
             }
         }),
-        command<Row>('edit', async item => {
-            const row = await projects.chooseRow(item);
+        command<Row | Reference>('edit', async item => {
+            const row = await projects.chooseRow(resolve(item));
             if (row) {
                 await editors.open(row.project, row.task);
             }
         }),
-        command<Row>('send', async item => {
-            const row = await projects.chooseRow(item);
+        command<Row | Reference>('send', async item => {
+            const row = await projects.chooseRow(resolve(item));
             if (row) {
                 await sendTask(projects, row);
             }
         }),
-        command<Row>('done', async item => {
-            const row = await projects.chooseRow(item);
+        command<Row | Reference>('done', async item => {
+            const row = await projects.chooseRow(resolve(item));
             if (row) {
                 done(row);
-            }
-        }),
-        view.onDidChangeCheckboxState(({items}) => {
-            for (const [item, state] of items) {
-                if ('task' in item && state === vscode.TreeItemCheckboxState.Checked) {
-                    try {
-                        done(item);
-                    } catch (error) {
-                        report(error);
-                    }
-                }
             }
         }),
     );
     await projects.reload();
     if (context.extensionMode === vscode.ExtensionMode.Test) {
-        return {projects, view, setFocus, changeExpansion};
+        return {projects, view, setFocus};
     }
 }

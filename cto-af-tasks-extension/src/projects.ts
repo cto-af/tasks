@@ -1,6 +1,4 @@
-import {sourceLocation} from './source';
 import * as vscode from 'vscode';
-import type {Unread} from './unread';
 import {ExpiredRevisionError, Tasks, type Task, type TaskList} from '@cto.af/tasks';
 
 export interface Project {
@@ -14,11 +12,9 @@ export interface Row {
     task: Task;
 }
 
-export type Item = Project | Row;
-
-export class Projects implements vscode.TreeDataProvider<Item>, vscode.Disposable {
+export class Projects implements vscode.Disposable {
     private readonly changed = new vscode.EventEmitter<void>();
-    readonly onDidChangeTreeData = this.changed.event;
+    readonly onDidChange = this.changed.event;
     private controller = new AbortController();
     private database?: Tasks;
     private roots: Project[] = [];
@@ -28,10 +24,7 @@ export class Projects implements vscode.TreeDataProvider<Item>, vscode.Disposabl
     }
     private message?: string;
 
-    constructor(
-        private readonly unread: Unread,
-        private readonly status: (message: string | undefined) => void,
-    ) {}
+    status?: string;
 
     redraw(): void {
         this.changed.fire();
@@ -124,19 +117,8 @@ export class Projects implements vscode.TreeDataProvider<Item>, vscode.Disposabl
     }
 
     private show(message?: string): void {
-        this.status(message);
+        this.status = message;
         this.changed.fire();
-    }
-
-    getChildren(item?: Item): Item[] {
-        if (item) {
-            return 'task' in item ? [] : item.items;
-        }
-        return this.roots.length === 1 ? this.roots[0].items : this.roots;
-    }
-
-    getParent(item: Item): Project | undefined {
-        return this.roots.length > 1 && 'task' in item ? item.project : undefined;
     }
 
     find(query: string): Row[] {
@@ -159,35 +141,6 @@ export class Projects implements vscode.TreeDataProvider<Item>, vscode.Disposabl
             throw new Error('This task changed. Search again.');
         }
         return refreshed;
-    }
-
-    getTreeItem(item: Item): vscode.TreeItem {
-        if (!('task' in item)) {
-            const state = this.unread.isCollapsed(item)
-                ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.Expanded;
-            const node = new vscode.TreeItem(item.folder.name, state);
-            node.id = item.list.cwd!;
-            node.contextValue = 'project';
-            node.iconPath = new vscode.ThemeIcon('folder');
-            node.tooltip = item.folder.uri.fsPath;
-            const count = this.unread.unreadIn(item);
-            node.description = count ? `${item.items.length} · ${count} unread` : String(item.items.length);
-            return node;
-        }
-        const {task} = item;
-        const node = new vscode.TreeItem({
-            label: `${task.id}  ${task.description.split(/\r?\n/, 1)[0]}`,
-            highlights: [[0, task.id.length]],
-        });
-        node.id = task.uuid;
-        node.contextValue = sourceLocation(task.description) ? 'taskSource' : 'task';
-        if (this.unread.isNew(task)) {
-            node.description = 'New';
-            node.iconPath = new vscode.ThemeIcon('circle-filled', new vscode.ThemeColor('list.highlightForeground'));
-        }
-        node.checkboxState = vscode.TreeItemCheckboxState.Unchecked;
-        node.tooltip = [task.description, '', task.author, task.created].filter(value => value !== null).join('\n');
-        return node;
     }
 
     async chooseProject(item?: Project): Promise<Project | undefined> {

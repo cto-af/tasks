@@ -17,6 +17,12 @@
     "configuration": {
       "title": "Project Tasks",
       "properties": {
+        "ctoAfTasks.previewLines": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Maximum number of lines per task in the sidebar."
+        },
         "ctoAfTasks.assistant": {
           "type": "string",
           "scope": "resource",
@@ -39,6 +45,7 @@
     "views": {
       "ctoAfTasks": [
         {
+          "type": "webview",
           "id": "ctoAfTasks.list",
           "name": "Tasks",
           "contextualTitle": "Project Tasks"
@@ -148,50 +155,29 @@
           "group": "navigation@3"
         }
       ],
-      "view/item/context": [
+      "webview/context": [
         {
           "command": "cto-af-tasks-extension.openSource",
-          "when": "view == ctoAfTasks.list && viewItem == taskSource",
+          "when": "webviewId == ctoAfTasks.list && webviewSection == task && hasSource",
           "group": "navigation"
         },
         {
-          "command": "cto-af-tasks-extension.add",
-          "when": "view == ctoAfTasks.list && viewItem == project",
-          "group": "inline"
-        },
-        {
           "command": "cto-af-tasks-extension.edit",
-          "when": "view == ctoAfTasks.list && viewItem =~ /^task(Source)?$/",
-          "group": "inline@0"
-        },
-        {
-          "command": "cto-af-tasks-extension.edit",
-          "when": "view == ctoAfTasks.list && viewItem =~ /^task(Source)?$/",
+          "when": "webviewId == ctoAfTasks.list && webviewSection == task",
           "group": "actions@0"
         },
         {
           "command": "cto-af-tasks-extension.done",
-          "when": "view == ctoAfTasks.list && viewItem =~ /^task(Source)?$/",
+          "when": "webviewId == ctoAfTasks.list && webviewSection == task",
           "group": "actions@1"
         },
         {
           "command": "cto-af-tasks-extension.send",
-          "when": "view == ctoAfTasks.list && viewItem =~ /^task(Source)?$/",
-          "group": "inline@1"
-        },
-        {
-          "command": "cto-af-tasks-extension.send",
-          "when": "view == ctoAfTasks.list && viewItem =~ /^task(Source)?$/",
+          "when": "webviewId == ctoAfTasks.list && webviewSection == task",
           "group": "actions@2"
         }
       ]
-    },
-    "viewsWelcome": [
-      {
-        "view": "ctoAfTasks.list",
-        "contents": "No tasks in this folder.\n[Add Task](command:cto-af-tasks-extension.add)"
-      }
-    ]
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
