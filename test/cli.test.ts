@@ -96,6 +96,16 @@ test('rm deletes multiple tasks atomically in the selected list', async t => {
   assert.equal(await run([]), ' 0  local');
 });
 
+test('add strips a final newline from single-line arguments and stdin', async t => {
+  await fixture(t);
+  await run(['add', 'argument\n']);
+  await run(['add'], 'stdin\r\n');
+  const [first, second] = JSON.parse(await run(['ls', '-j']));
+  assert.equal(first.description, 'argument');
+  assert.equal(second.description, 'stdin');
+  assert.equal(await run(['ls']), ' 0  argument\n 1  stdin');
+});
+
 test('stdin, local timestamps, editing and moving', async t => {
   const {dir, setEnv} = await fixture(t);
   setEnv('TZ', 'Asia/Kathmandu');
