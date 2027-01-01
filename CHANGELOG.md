@@ -1,0 +1,7 @@
+# Changelog
+
+## 0.0.1
+
+- Show live project tasks and an unread badge in the Activity Bar with support for multi-root workspaces.
+- Add and edit multiline tasks, and check them off from the sidebar.
+- Prepare task prompts for active Codex, Claude Code and GitHub Copilot extensions.

@@ -1,0 +1,159 @@
+{
+  "name": "cto-af-tasks-extension",
+  "displayName": "Tasks Sidebar",
+  "description": "See tasks from @cto.af/tasks in a sidebar",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.151.1"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ctoAfTasks",
+          "title": "Tasks",
+          "icon": "media/tasks.svg"
+        }
+      ]
+    },
+    "views": {
+      "ctoAfTasks": [
+        {
+          "id": "ctoAfTasks.list",
+          "name": "Tasks",
+          "contextualTitle": "Project Tasks"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "cto-af-tasks-extension.add",
+        "title": "Add Task",
+        "category": "Project Tasks",
+        "icon": "$(add)"
+      },
+      {
+        "command": "cto-af-tasks-extension.refresh",
+        "title": "Refresh",
+        "category": "Project Tasks",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "cto-af-tasks-extension.edit",
+        "title": "Edit Task",
+        "category": "Project Tasks",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "cto-af-tasks-extension.done",
+        "title": "Mark Task as Done",
+        "category": "Project Tasks",
+        "icon": "$(check)"
+      },
+      {
+        "command": "cto-af-tasks-extension.send",
+        "title": "Send Task to Assistant\u2026",
+        "category": "Project Tasks",
+        "icon": "$(send)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "cto-af-tasks-extension.add",
+          "when": "view == ctoAfTasks.list",
+          "group": "navigation@1"
+        },
+        {
+          "command": "cto-af-tasks-extension.refresh",
+          "when": "view == ctoAfTasks.list",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "cto-af-tasks-extension.add",
+          "when": "view == ctoAfTasks.list && viewItem == project",
+          "group": "inline"
+        },
+        {
+          "command": "cto-af-tasks-extension.edit",
+          "when": "view == ctoAfTasks.list && viewItem == task",
+          "group": "inline@0"
+        },
+        {
+          "command": "cto-af-tasks-extension.edit",
+          "when": "view == ctoAfTasks.list && viewItem == task",
+          "group": "actions@0"
+        },
+        {
+          "command": "cto-af-tasks-extension.done",
+          "when": "view == ctoAfTasks.list && viewItem == task",
+          "group": "actions@1"
+        },
+        {
+          "command": "cto-af-tasks-extension.send",
+          "when": "view == ctoAfTasks.list && viewItem == task",
+          "group": "inline@1"
+        },
+        {
+          "command": "cto-af-tasks-extension.send",
+          "when": "view == ctoAfTasks.list && viewItem == task",
+          "group": "actions@2"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "ctoAfTasks.list",
+        "contents": "No tasks in this folder.\n[Add Task](command:cto-af-tasks-extension.add)"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./ && npm run bundle",
+    "watch": "npm run bundle -- --watch",
+    "pretest": "npm run compile && npm run lint",
+    "lint": "eslint src",
+    "test": "vscode-test",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --target=node24 --external:vscode --outfile=dist/extension.js --sourcemap",
+    "package": "vsce package --no-dependencies --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "24.x",
+    "@types/vscode": "^1.150.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.5.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.61.1"
+  },
+  "overrides": {
+    "diff": "^8.0.4",
+    "serialize-javascript": "^7.0.6"
+  },
+  "dependencies": {
+    "@cto.af/tasks": "^0.0.2"
+  },
+  "publisher": "cto-af",
+  "license": "MIT",
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  }
+}
