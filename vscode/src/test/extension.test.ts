@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import {mkdir} from 'node:fs/promises';
+import {mkdir, realpath, stat} from 'node:fs/promises';
 import * as path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import * as vscode from 'vscode';
@@ -48,6 +48,15 @@ suite('Project Tasks', () => {
       setFocus: typeof setFocus;
     }>('cto-af.tasks');
     assert.ok(extension);
+    if (process.env.TASKS_VSIX_ROOT) {
+      const dir = await realpath(process.env.TASKS_VSIX_ROOT);
+      assert.equal(await realpath(extension.extensionPath), dir);
+      for (const file of [extension.packageJSON.main, extension.packageJSON.icon,
+        'media/tasks.svg', 'media/sidebar.js', 'media/sidebar.css']) {
+        const asset = await stat(path.join(dir, file));
+        assert.ok(asset.isFile() && asset.size > 0, `Missing VSIX asset: ${file}`);
+      }
+    }
     ({projects, view, setFocus} = await extension.activate());
     await vscode.commands.executeCommand('ctoAfTasks.list.focus');
   });

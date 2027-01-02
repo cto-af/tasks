@@ -278,6 +278,7 @@
     "pretest": "tsc -p ./ --outDir dist && npm run lint",
     "lint": "eslint src",
     "test": "vscode-test --coverage",
+    "test:vsix": "vscode-test --config .vscode-test-vsix.mjs --fail-zero",
     "bundle": "esbuild src/extension.ts --bundle --platform=node --target=node24 --external:vscode --outfile=dist/extension.js --sourcemap",
     "package": "vsce package --no-dependencies --baseImagesUrl https://raw.githubusercontent.com/cto-af/tasks/main/vscode/"
   },

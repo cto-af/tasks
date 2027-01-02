@@ -61,4 +61,6 @@ environment override. In remote workspaces, this is the remote machine.
 
 Install dependencies with pnpm, open `vscode/` in VS Code, and press F5.
 Run `pnpm test` for integration tests and coverage, or `pnpm package` with
-`vsce` installed to build a VSIX.
+`vsce` installed to build a VSIX. To test that package in an isolated
+VS Code profile, set `TASKS_VSIX` to its path and run `pnpm test:vsix`
+with `unzip` available.

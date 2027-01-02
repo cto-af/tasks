@@ -34,6 +34,16 @@ jobs:
       - name: Run VS Code extension tests
         working-directory: vscode
         run: xvfb-run -a npm test
+      - name: Package VS Code extension
+        working-directory: vscode
+        run: |
+          npm install --global @vscode/vsce@4.1.1
+          npm run package -- --out "$RUNNER_TEMP/tasks.vsix"
+      - name: Test isolated VSIX
+        working-directory: vscode
+        run: xvfb-run -a npm run test:vsix
+        env:
+          TASKS_VSIX: ${{ runner.temp }}/tasks.vsix
       - name: Upload coverage reports to Codecov
         if: env.CODECOV_TOKEN
         uses: codecov/codecov-action@v7.2.0
