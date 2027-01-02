@@ -13,7 +13,7 @@ const {createProgram}: typeof import('../lib/cli.js') = await import(url.href);
 
 interface Result {out: string; err: string}
 
-async function setup(t: TestContext, shell = 'fish'): Promise<{
+async function setup(t: TestContext, shell = 'fish', platform: NodeJS.Platform = 'linux', tty = false): Promise<{
   dir: string;
   file: string;
   agents: string;
@@ -24,6 +24,9 @@ async function setup(t: TestContext, shell = 'fish'): Promise<{
 }> {
   const {dir, file, setEnv} = await fixture(t);
   setEnv('HOME', dir);
+  // Never invoke a developer's installed copy of VS Code.
+  setEnv('PATH', dir);
+  t.mock.property(process, 'platform', platform);
   setEnv('SHELL', `/bin/${shell}`);
   setEnv('XDG_CONFIG_HOME');
   setEnv('ZDOTDIR');
@@ -34,8 +37,8 @@ async function setup(t: TestContext, shell = 'fish'): Promise<{
     const stdin = Object.assign(Readable.from(answer ? [answer] : []), {
       isTTY: answer !== undefined,
     });
-    const stdout = new PassThrough();
-    const stderr = new PassThrough();
+    const stdout = Object.assign(new PassThrough(), {isTTY: tty});
+    const stderr = Object.assign(new PassThrough(), {isTTY: tty});
     const result = {out: '', err: ''};
     stdout.setEncoding('utf8').on('data', text => {
       result.out += text;
@@ -49,6 +52,72 @@ async function setup(t: TestContext, shell = 'fish'): Promise<{
   }
   return {dir, file, agents, claude, config, setEnv, run};
 }
+
+test('report skipped steps in plain text when redirected', async t => {
+  const {run, setEnv} = await setup(t);
+  setEnv('FORCE_COLOR', '1');
+  const {out, err} = await run('no\n');
+  assert.match(err, /Skipping shared skill/u);
+  assert.match(out, /Skipping Claude skill/u);
+  assert.match(out, /Skipping VS Code extension because code was not found/u);
+  assert.ok(!(out + err).includes('\x1B'));
+  assert.ok(!out.includes('Installing VS Code'));
+});
+
+test('dim skipped steps on color terminals', async t => {
+  const {run, setEnv} = await setup(t, 'unknown', 'linux', true);
+  setEnv('NO_COLOR');
+  setEnv('FORCE_COLOR', '1');
+  const {out, err} = await run(undefined, '--no-vscode');
+  assert.ok(out.includes('\x1B[2mSkipping VS Code extension (--no-vscode).\x1B[22m'));
+  assert.ok(err.includes('\x1B[2mUnsupported shell'));
+  assert.ok(err.includes('\x1B[2mSkipping shared skill'));
+});
+
+test('install the Marketplace extension independently of the agent skill', async t => {
+  const {dir, run} = await setup(t);
+  const code = path.join(dir, 'code');
+  await writeFile(code, `#!${process.execPath}
+    process.stdout.write(JSON.stringify(process.argv.slice(2)));
+  `, {mode: 0o755});
+  const args = JSON.stringify(['--install-extension', 'cto-af.cto-af-tasks']);
+  const {out} = await run('no\n');
+  assert.ok(out.includes(`Installing VS Code extension cto-af.cto-af-tasks…\n${args}`));
+  assert.ok(!(await run(undefined, '--no-vscode')).out.includes(args));
+  await writeFile(code, `#!${process.execPath}\n`);
+  assert.match((await run()).out, /VS Code extension ready/u);
+  await writeFile(code, `#!${process.execPath}
+    process.stderr.write('Marketplace offline');
+    process.exitCode = 1;
+  `);
+  const {err} = await run(undefined, '--yes');
+  assert.match(err, /Could not install the VS Code extension/u);
+  assert.match(err, /Marketplace offline/u);
+});
+
+test('find the macOS application when code is missing from PATH', async t => {
+  const {dir, run} = await setup(t, 'fish', 'darwin');
+  const bin = path.join(dir, 'Applications/Visual Studio Code.app/Contents/Resources/app/bin');
+  await mkdir(bin, {recursive: true});
+  await writeFile(path.join(bin, 'code'), `#!${process.execPath}
+    process.stdout.write('macOS launcher');
+  `, {mode: 0o755});
+  assert.match((await run()).out, /macOS launcher/u);
+});
+
+test('invoke the Windows batch launcher through cmd', async t => {
+  const {dir, run, setEnv} = await setup(t, 'bash', 'win32');
+  setEnv('PATH');
+  assert.match((await run()).out, /code.cmd was not found/u);
+  setEnv('PATH', dir);
+  await writeFile(path.join(dir, 'code.cmd'), '');
+  await writeFile(path.join(dir, 'cmd.exe'), `#!${process.execPath}
+    process.stdout.write(process.argv.slice(2).join(' '));
+  `, {mode: 0o755});
+  const {out} = await run();
+  assert.ok(out.includes('code.cmd'));
+  assert.ok(out.endsWith('--install-extension cto-af.cto-af-tasks'));
+});
 
 test('install upgrades the Fish hook and installs independent Claude files', async t => {
   const {dir, file, agents, claude, config, run} = await setup(t);

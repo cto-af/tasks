@@ -12,6 +12,7 @@ _tasks_complete() {
   done
   case "$cmd" in
     '') compadd add a ls list show find count edit del done rm d mv changes watch prune revision which completions install ;;
+    install) compadd -- -y --yes --no-vscode ;;
     add|a)
       case "$words[CURRENT-1]" in
         -f|--file) _files ;;

@@ -117,6 +117,11 @@ clear history while keeping current tasks.
 `t install` checks the database and configures `t completions` for Bash,
 Zsh or Fish using `$SHELL`. Start a new shell to load completions.
 
+If `code` is on your PATH or VS Code is in a standard macOS Applications
+folder, `t install` also installs
+[t: Tasks by @cto.af](https://marketplace.visualstudio.com/items?itemName=cto-af.cto-af-tasks)
+from the VS Code Marketplace. Use `--no-vscode` to skip this step.
+
 It installs the skill in `~/.agents/skills/tasks`, asking before creating
 `~/.agents`. Use `--yes` to create it without prompting. Codex, Gemini CLI,
 GitHub Copilot CLI and OpenCode automatically discover this shared skill.

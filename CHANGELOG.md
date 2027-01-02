@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Install the VS Code extension during `t install` when the `code` CLI is available. Use `--no-vscode` to skip it.
+
 ## 0.0.3 - 2027-01-02
 
 ### Added

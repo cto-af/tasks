@@ -14,6 +14,7 @@ _tasks_complete() {
   local choices
   case "$command" in
     '') choices='add a ls list show find count edit del done rm d mv changes watch prune revision which completions install' ;;
+    install) choices='-y --yes --no-vscode' ;;
     add|a)
       [[ $current == -* ]] || return
       choices='-f --file --line --batch --no-git-root' ;;
