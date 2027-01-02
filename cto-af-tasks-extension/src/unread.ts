@@ -38,8 +38,8 @@ export class Unread {
         }
     }
 
-    update(projects: readonly Project[], visible: boolean, focused: boolean): number {
-        // Keep each arrival's original deadline across edits and refreshes.
+    update(projects: readonly Project[], visible: boolean, focused: boolean, duration: number): number {
+        // Keep each arrival's original start time across edits and refreshes.
         const now = Date.now();
         this.counts.clear();
         const highlights = new Map<string, number>();
@@ -53,9 +53,9 @@ export class Unread {
             const live: string[] = [];
             for (const {task} of project.items) {
                 const incoming = saved !== undefined && !seen.has(task.uuid);
-                const until = this.highlights.get(task.uuid) ?? (viewing && incoming ? now + 5000 : 0);
-                if (visible && until > now) {
-                    highlights.set(task.uuid, until);
+                const start = this.highlights.get(task.uuid) ?? (viewing && incoming ? now : undefined);
+                if (visible && start !== undefined && now - start < duration) {
+                    highlights.set(task.uuid, start);
                 }
                 if (viewing || !incoming) {
                     live.push(task.uuid);
@@ -74,7 +74,7 @@ export class Unread {
             this.highlights = highlights;
             clearTimeout(this.timer);
             if (highlights.size) {
-                const next = Math.min(...highlights.values());
+                const next = Math.min(...highlights.values()) + duration;
                 this.timer = setTimeout(this.redraw, next - Date.now());
             }
         }

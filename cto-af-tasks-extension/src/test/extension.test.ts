@@ -531,7 +531,25 @@ suite('Project Tasks', () => {
         assert.equal(tasks()[0].fresh, true);
         await execute('refresh');
         assert.equal(tasks()[0].fresh, true);
-        await delay(5100);
+        const config = vscode.workspace.getConfiguration('ctoAfTasks');
+        const target = vscode.ConfigurationTarget.Workspace;
+        const previous = config.inspect<number>('highlightDuration')?.workspaceValue;
+        assert.equal(config.inspect<number>('highlightDuration')?.defaultValue, 5000);
+        try {
+            await config.update('highlightDuration', 250, target);
+            await waitFor(() => !tasks()[0].fresh);
+            await config.update('highlightDuration', 0, target);
+            setFocus(false);
+            const unseen = list.add('no dot');
+            await waitFor(() => view.badge?.value === 1);
+            setFocus(true);
+            assert.equal(view.badge, undefined);
+            assert.equal(tasks()[1].fresh, false);
+            list.remove(unseen);
+            await waitFor(() => rows().length === 1);
+        } finally {
+            await config.update('highlightDuration', previous, target);
+        }
         assert.ok(view.visible);
         assert.equal(view.badge, undefined);
         assert.equal(tasks()[0].fresh, false);

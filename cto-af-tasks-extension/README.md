@@ -12,8 +12,10 @@ to edit, and **Space** to complete the focused task.
 After you first open Tasks in a window, the Activity Bar badge counts
 unread tasks across workspace folders.
 Opening Tasks in a focused window marks visible lists as read. A dot beside
-the task ID marks new arrivals for five seconds. Collapsed
-folders show their unread count and keep it on the badge until expanded.
+the task ID marks new arrivals for five seconds by default. Set
+`ctoAfTasks.highlightDuration` in milliseconds or use `0` to hide the dot
+without affecting unread counts. Collapsed folders keep their unread
+count on the badge until expanded.
 Unread counts survive restarts. Existing tasks on first use and tasks you
 add in this sidebar start as read.
 

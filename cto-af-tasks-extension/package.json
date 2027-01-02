@@ -29,6 +29,13 @@
           "default": "gh",
           "description": "Path to the GitHub CLI executable. The default looks for gh on PATH."
         },
+        "ctoAfTasks.highlightDuration": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 5000,
+          "description": "How long to show the new-task dot in milliseconds. Set to 0 to hide dots without affecting unread counts."
+        },
         "ctoAfTasks.previewLines": {
           "type": "integer",
           "minimum": 1,

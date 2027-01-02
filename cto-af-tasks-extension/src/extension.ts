@@ -76,6 +76,7 @@ export async function activate(context: vscode.ExtensionContext) {
                 void projects.reload();
             }
             if (event.affectsConfiguration('ctoAfTasks.previewLines') ||
+                event.affectsConfiguration('ctoAfTasks.highlightDuration') ||
                 event.affectsConfiguration('workbench.hover.delay')) {
                 projects.redraw();
             }

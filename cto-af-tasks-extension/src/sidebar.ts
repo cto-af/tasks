@@ -131,7 +131,9 @@ export class Sidebar implements vscode.WebviewViewProvider {
     }
 
     update(focused: boolean): void {
-        const count = this.unread.update(this.projects.folders, this.visible && this.ready, focused);
+        const settings = vscode.workspace.getConfiguration('ctoAfTasks');
+        const duration = settings.get('highlightDuration', 5000);
+        const count = this.unread.update(this.projects.folders, this.visible && this.ready, focused, duration);
         this.badge = count ? {value: count, tooltip: `${count} unread task${count === 1 ? '' : 's'}`} : undefined;
         if (this.panel) {
             this.panel.badge = this.badge;
@@ -139,7 +141,7 @@ export class Sidebar implements vscode.WebviewViewProvider {
                 void this.panel.webview.postMessage({
                     folders: this.projects.folders.map(project => this.folder(project)),
                     status: this.projects.status,
-                    lines: vscode.workspace.getConfiguration('ctoAfTasks').get('previewLines', 3),
+                    lines: settings.get('previewLines', 3),
                     hoverDelay: this.hoverDelay,
                     reveal: this.pending,
                 });
