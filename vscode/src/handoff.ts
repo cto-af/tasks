@@ -84,22 +84,33 @@ export async function offerCopy(message: string, prompt: () => string, host = {
     }
 }
 
-export async function sendTask(projects: Projects, row: Row): Promise<void> {
-    const active = (id: string) => vscode.extensions.getExtension(id)?.isActive === true;
-    const choices = activeAgents(active);
-    const copy = (message: string) => offerCopy(message, () => currentPrompt(projects, row));
+const assistantHost = {
+    active: (id: string) => vscode.extensions.getExtension(id)?.isActive === true,
+    pick: (choices: readonly Agent[], title: string) => vscode.window.showQuickPick(choices, {
+        title, placeHolder: 'Choose a running assistant to remember for this folder',
+    }),
+    copy: offerCopy,
+    async draft(prompt: string) {
+        await pasteCodexDraft(prompt);
+        vscode.window.setStatusBarMessage('Task prompt copied. Paste in Codex if the draft is empty.', 5000);
+    },
+    open: async (uri: vscode.Uri) => vscode.env.openExternal(await vscode.env.asExternalUri(uri)),
+    run: (command: string, options: unknown) => vscode.commands.executeCommand(command, options),
+};
+
+export async function sendTask(projects: Projects, row: Row, host = assistantHost): Promise<void> {
+    const choices = activeAgents(host.active);
+    const copy = (message: string) => host.copy(message, () => currentPrompt(projects, row));
     if (!choices.length) {
         return copy('No supported assistant is running in this VS Code window.');
     }
     const {folder} = projects.resolve(row.project);
-    const agent = await chooseAssistant(folder, choices, () => vscode.window.showQuickPick(choices, {
-        title: `Send task ${row.task.id} from ${folder.name}`,
-        placeHolder: 'Choose a running assistant to remember for this folder',
-    }));
+    const agent = await chooseAssistant(folder, choices, () =>
+        host.pick(choices, `Send task ${row.task.id} from ${folder.name}`));
     if (!agent) {
         return;
     }
-    if (!active(agent.id)) {
+    if (!host.active(agent.id)) {
         return copy(`${agent.label} is no longer running in this window.`);
     }
 
@@ -109,17 +120,15 @@ export async function sendTask(projects: Projects, row: Row): Promise<void> {
     let message = `If ${agent.label} didn't fill in the prompt, you can copy it instead.`;
     try {
         if (target.codexDraft !== undefined) {
-            await pasteCodexDraft(target.codexDraft);
-            vscode.window.setStatusBarMessage('Task prompt copied. Paste in Codex if the draft is empty.', 5000);
+            await host.draft(target.codexDraft);
             return;
         }
         if (target.uri) {
-            const uri = await vscode.env.asExternalUri(target.uri);
-            if (!await vscode.env.openExternal(uri)) {
+            if (!await host.open(target.uri)) {
                 message = `Could not open ${agent.label}.`;
             }
         } else {
-            await vscode.commands.executeCommand(target.command, target.options);
+            await host.run(target.command, target.options);
             return;
         }
     } catch {

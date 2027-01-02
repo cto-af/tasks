@@ -9,11 +9,17 @@ mkdirSync(project);
 process.on('exit', () => rmSync(dir, {recursive: true, force: true}));
 
 export default defineConfig({
-    files: 'out/test/**/*.test.js',
-    workspaceFolder: project,
-    env: {T_DATABASE: path.join(dir, 'tasks.db')},
-    useInstallation: process.env.VSCODE_EXECUTABLE_PATH ?
-        {fromPath: process.env.VSCODE_EXECUTABLE_PATH} : undefined,
-    launchArgs: ['--disable-extensions', '--disable-workspace-trust'],
-    mocha: {timeout: 15000},
+    coverage: {
+        include: ['**/vscode/dist/*.js'],
+        reporter: ['text', 'lcov'],
+    },
+    tests: [{
+        files: 'dist/test/**/*.test.js',
+        workspaceFolder: project,
+        env: {T_DATABASE: path.join(dir, 'tasks.db')},
+        useInstallation: process.env.VSCODE_EXECUTABLE_PATH ?
+            {fromPath: process.env.VSCODE_EXECUTABLE_PATH} : undefined,
+        launchArgs: ['--disable-extensions', '--disable-workspace-trust'],
+        mocha: {timeout: 15000},
+    }],
 });

@@ -348,11 +348,15 @@ suite('Project Tasks', () => {
         }), 42);
         await assert.rejects(createIssue('org/project', issue, async () => 'null'), /issue number/);
         await assert.rejects(createIssue('org/project', issue, async () => {
+            throw new Error('timeout');
+        }), /task was kept.*timeout/);
+        await assert.rejects(createIssue('org/project', issue, async () => {
             throw Object.assign(new Error('missing'), {code: 'ENOENT'});
         }), /unavailable/);
     });
 
     test('prefer upstream, then origin, unless the folder explicitly names a remote', () => {
+        assert.equal(githubRemote('origin https://github.com/org/.. (fetch)'), undefined);
         assert.equal(githubRemote('origin https://github.com.example/org/repo.git (fetch)'), undefined);
         assert.equal(githubRemote('origin git@gitlab.com:org/repo.git (fetch)'), undefined);
         const upstream = 'upstream https://github.com/org/repo.git (fetch)';
@@ -457,6 +461,9 @@ suite('Project Tasks', () => {
     });
 
     test('source links reject unsafe paths and report missing files', async () => {
+        assert.equal(sourceLocation('[Source](a.ts#L3-L2)'), undefined);
+        assert.equal(sourceLocation('[Source](a.ts#L9007199254740992)'), undefined);
+        await assert.rejects(openSource(root, 'no link'), /no valid source location/);
         assert.deepEqual(sourceLocation('[Source](a.ts#L2)'), {file: 'a.ts', first: 2, last: 2, message: ''});
         for (const file of ['%2e%2e/file', '/absolute', 'C:%5Cfile', '%zz']) {
             assert.equal(sourceLocation(`[Source](${file}#L1)`), undefined);
@@ -716,7 +723,7 @@ suite('Project Tasks', () => {
         await waitFor(() => view.visible);
         setFocus(true);
         const folder = projects.folders[1];
-        view.changeExpansion(folder, true);
+        await view.receive({action: 'collapse', cwd: folder.list.cwd!, collapsed: true});
         await waitFor(() => view.folder(folder).collapsed);
         other.add('unseen');
         await waitFor(() => view.badge?.value === 1);
