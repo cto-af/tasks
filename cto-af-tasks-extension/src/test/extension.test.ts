@@ -318,12 +318,27 @@ suite('Project Tasks', () => {
         }), /unavailable/);
     });
 
-    test('detect GitHub fetch remotes and prefer origin', () => {
+    test('prefer upstream, then origin, unless the folder explicitly names a remote', () => {
         assert.equal(githubRemote('origin https://github.com.example/org/repo.git (fetch)'), undefined);
         assert.equal(githubRemote('origin git@gitlab.com:org/repo.git (fetch)'), undefined);
         const upstream = 'upstream https://github.com/org/repo.git (fetch)';
         assert.equal(githubRemote(upstream), 'org/repo');
-        assert.equal(githubRemote(upstream + '\norigin\tgit@github.com:me/fork.git (fetch)'), 'me/fork');
+        const origin = 'origin\tgit@github.com:me/fork.git (fetch)';
+        const other = 'team https://github.com/team/project.git (fetch)';
+        const remotes = [other, origin, upstream].join('\n');
+        assert.equal(githubRemote(remotes), 'org/repo');
+        assert.equal(githubRemote(upstream + '\n' + origin), 'org/repo');
+        assert.equal(githubRemote(other + '\n' + origin), 'me/fork');
+        assert.equal(githubRemote(other), 'team/project');
+        assert.equal(githubRemote(remotes, 'origin'), 'me/fork');
+        assert.equal(githubRemote(remotes, 'team'), 'team/project');
+        assert.equal(githubRemote(remotes, 'missing'), undefined);
+        assert.equal(githubRemote(remotes + '\nlocal /tmp/repo (fetch)', 'local'), undefined);
+        assert.equal(githubRemote(remotes + '\nbackup https://github.com/a/b (push)', 'backup'), undefined);
+        const extension = vscode.extensions.getExtension('cto-af.cto-af-tasks-extension')!;
+        const setting = extension.packageJSON.contributes.configuration.properties['ctoAfTasks.issueRemote'];
+        assert.equal(setting.scope, 'resource');
+        assert.equal(setting.default, '');
         assert.equal(githubRemote('origin ssh://git@github.com/org/project.git (fetch)'), 'org/project');
     });
 

@@ -61,7 +61,7 @@ export class Projects implements vscode.Disposable {
                     const snapshot = list.snapshot();
                     project.items = snapshot.tasks.map(task => ({project, task}));
                     this.roots.push(project);
-                    void repository(folder.uri.fsPath).then(repo => {
+                    void repository(folder.uri).then(repo => {
                         if (repo && !signal.aborted) {
                             project.github = repo;
                             this.redraw();

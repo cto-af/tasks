@@ -48,8 +48,11 @@ add in this sidebar start as read.
 - Right-click a task and choose **Convert to GitHub Issue** to review the
   destination and content before posting. The first line becomes the title.
   The remaining text and any source link form the body. The folder must
-  have a github.com Git remote (`origin` preferred). Conversion uses GitHub
-  CLI and is disabled when VS Code cannot find `gh`. If needed, set
+  have a github.com Git remote. Tasks prefers `upstream`, then `origin`,
+  then the first other GitHub remote. Set `ctoAfTasks.issueRemote` in the
+  folder’s settings to use only that remote. If it is missing or points
+  outside GitHub, the conversion command is hidden.
+  Conversion uses GitHub CLI and is disabled when VS Code cannot find `gh`. If needed, set
   `ctoAfTasks.ghPath` in User Settings to the full executable path, such as
   `/opt/homebrew/bin/gh`. The extension checks the new path immediately.
   Sign in with

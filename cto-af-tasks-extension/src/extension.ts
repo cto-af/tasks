@@ -72,6 +72,9 @@ export async function activate(context: vscode.ExtensionContext) {
             if (event.affectsConfiguration('ctoAfTasks.ghPath')) {
                 void refreshGh();
             }
+            if (event.affectsConfiguration('ctoAfTasks.issueRemote')) {
+                void projects.reload();
+            }
             if (event.affectsConfiguration('ctoAfTasks.previewLines')) {
                 projects.redraw();
             }

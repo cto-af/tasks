@@ -17,6 +17,12 @@
     "configuration": {
       "title": "Project Tasks",
       "properties": {
+        "ctoAfTasks.issueRemote": {
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "description": "Git remote for issue conversion in this folder. Leave empty to prefer upstream, then origin, then the first other GitHub remote. An explicit name disables fallback."
+        },
         "ctoAfTasks.ghPath": {
           "type": "string",
           "scope": "machine",

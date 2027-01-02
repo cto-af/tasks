@@ -6,11 +6,11 @@ import {sourceLocation} from './source';
 
 const run = promisify(execFile);
 
-export function githubRemote(remotes: string): string | undefined {
+export function githubRemote(remotes: string, preferred = ''): string | undefined {
     let fallback: string | undefined;
     for (const line of remotes.split(/\r?\n/)) {
         const [name, url, direction] = line.split(/\s+/);
-        if (direction !== '(fetch)') {
+        if (direction !== '(fetch)' || (preferred && name !== preferred)) {
             continue;
         }
         const match = /^(?:git@github\.com:|(?:https?|git|ssh):\/\/(?:[^/\s]+@)?github\.com\/)([\w-]+)\/([\w.-]+?)\/?$/i.exec(url);
@@ -22,10 +22,12 @@ export function githubRemote(remotes: string): string | undefined {
             continue;
         }
         const slug = match[1] + '/' + repo;
-        if (name === 'origin') {
+        if (preferred || name === 'upstream') {
             return slug;
         }
-        fallback ??= slug;
+        if (!fallback || name === 'origin') {
+            fallback = slug;
+        }
     }
     return fallback;
 }
@@ -35,10 +37,12 @@ export interface Repository {
     prefix: string;
 }
 
-export async function repository(cwd: string): Promise<Repository | undefined> {
+export async function repository(folder: vscode.Uri): Promise<Repository | undefined> {
     try {
+        const cwd = folder.fsPath;
         const {stdout} = await run('git', ['remote', '-v'], {cwd, timeout: 3000});
-        const slug = githubRemote(stdout);
+        const preferred = vscode.workspace.getConfiguration('ctoAfTasks', folder).get('issueRemote', '');
+        const slug = githubRemote(stdout, preferred);
         if (slug) {
             const prefix = await run('git', ['rev-parse', '--show-prefix'], {cwd, timeout: 3000});
             return {slug, prefix: prefix.stdout.trimEnd()};
@@ -111,7 +115,7 @@ export async function createIssue(repo: string, issue: Issue, execute = gh): Pro
 }
 
 export interface IssueHost {
-    repository(cwd: string): Promise<Repository | undefined>;
+    repository(folder: vscode.Uri): Promise<Repository | undefined>;
     confirm(repo: string, issue: Issue): Promise<boolean>;
     create(repo: string, issue: Issue): Promise<number>;
 }
@@ -145,7 +149,7 @@ export class IssueConverter {
             if (!await this.host.confirm(repo.slug, issue)) {
                 return;
             }
-            const target = await this.host.repository(project.folder.uri.fsPath);
+            const target = await this.host.repository(project.folder.uri);
             if (target?.slug !== repo.slug || target.prefix !== repo.prefix) {
                 throw new Error('The GitHub remote changed. Refresh Tasks and try again.');
             }
