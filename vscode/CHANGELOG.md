@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.0.4 - 2027-01-02
 
 - Update to @cto.af/tasks@v0.0.4
