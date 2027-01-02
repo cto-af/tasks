@@ -42,7 +42,7 @@ Try `map OR maps`, `trail*`, or an exact phrase like `"empty routes"`.
 
 ## Settings
 
-Search for `@ext:cto-af.tasks` in VS Code Settings.
+Search for `@ext:cto-af.cto-af-tasks` in VS Code Settings.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
