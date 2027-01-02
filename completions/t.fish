@@ -59,6 +59,7 @@ complete -c t -n '__cto_tasks_command add a edit del done rm d mv' -l author -x 
 complete -c t -n '__cto_tasks_command add a' -l batch -d 'Add a JSON array of tasks atomically'
 complete -c t -n '__cto_tasks_command prune' -l days -x -d 'Days of history to retain (default 30)'
 complete -c t -n '__cto_tasks_command prune' -l dry-run -d 'Only count eligible changes'
+complete -c t -n '__cto_tasks_command install' -l no-vscode -d 'Skip the VS Code extension'
 complete -c t -n '__cto_tasks_command install' -s y -l yes -d 'Create ~/.agents without prompting'
 complete -c t -n '__cto_tasks_command add a' -s f -l file -r -F -d 'Append a source link'
 complete -c t -n '__cto_tasks_command add a' -l line -x -d 'Source line number'

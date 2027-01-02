@@ -314,10 +314,11 @@ export function createProgram(options: ProgramOptions = {}): Command {
     });
 
   program.command('install')
-    .description('Set up the database, shell completions and agent skill')
+    .description('Set up the database, shell completions, agent skill and VS Code extension')
     .option('-y, --yes', 'create ~/.agents without prompting')
-    .action(async (opts: {yes?: boolean}) => {
-      await install({stdin, stdout, stderr}, Boolean(opts.yes));
+    .option('--no-vscode', 'skip the VS Code extension')
+    .action(async (opts: {yes?: boolean; vscode: boolean}) => {
+      await install({stdin, stdout, stderr}, opts);
     });
 
   program.command('completions')

@@ -1,16 +1,19 @@
-import type {Readable, Writable} from 'node:stream';
 import {Tasks, databasePath} from './index.js';
 import {lstat, mkdir, readFile, writeFile} from 'node:fs/promises';
+import {promisify, styleText} from 'node:util';
+import type {Output} from './utils.js';
+import type {Readable} from 'node:stream';
 import type {Stats} from 'node:fs';
 import {createInterface} from 'node:readline/promises';
+import {execFile} from 'node:child_process';
 import {hash} from 'node:crypto';
 import {homedir} from 'node:os';
 import path from 'node:path';
 
 interface Streams {
   stdin: Readable & {isTTY?: boolean};
-  stdout: Writable;
-  stderr: Writable;
+  stdout: Output;
+  stderr: Output;
 }
 
 /**
@@ -38,6 +41,11 @@ async function statIfPresent(file: string): Promise<Stats | undefined> {
   }
 }
 
+function skipped(stream: Output, message: string): void {
+  const text = stream.isTTY ? styleText('dim', message, {stream}) : message;
+  stream.write(`${text}\n`);
+}
+
 async function installShell(
   home: string,
   {stdout, stderr}: Streams
@@ -46,7 +54,7 @@ async function installShell(
   try {
     shell = completionShell();
   } catch (error) {
-    stderr.write(`${(error as Error).message} Skipping completions.\n`);
+    skipped(stderr, `${(error as Error).message} Skipping completions.`);
     return;
   }
   const fish = shell === 'fish';
@@ -113,7 +121,7 @@ async function installSkill(
   const manifest = path.join(dir, '.t-install.json');
   const existing = await statIfPresent(dir);
   if (existing && !existing.isDirectory()) {
-    stderr.write(`Skipping existing path ${dir}\n`);
+    skipped(stderr, `Skipping existing path ${dir}`);
     return;
   }
   const state = await statIfPresent(manifest);
@@ -130,7 +138,7 @@ async function installSkill(
     const parent = path.dirname(file);
     const folder = await statIfPresent(parent);
     if (folder && !folder.isDirectory()) {
-      stderr.write(`Skipping existing path ${parent}\n`);
+      skipped(stderr, `Skipping existing path ${parent}`);
       continue;
     }
     const bundled = await readFile(new URL(`../${name}`, import.meta.url));
@@ -140,7 +148,7 @@ async function installSkill(
       stdout.write(`Unchanged ${file}\n`);
       continue;
     } else if (info && (!current || hash('sha256', current) !== installed[name])) {
-      stderr.write(`Preserving locally modified or unmanaged ${file}\n`);
+      skipped(stderr, `Preserving locally modified or unmanaged ${file}`);
       continue;
     } else {
       await mkdir(parent, {recursive: true});
@@ -157,26 +165,77 @@ async function installSkill(
 
 async function ask({stdin, stderr}: Streams): Promise<boolean> {
   if (!stdin.isTTY) {
-    stderr.write('Skipping ~/.agents creation without a terminal. Use --yes to create it.\n');
+    skipped(stderr, 'Skipping shared skill without a terminal. Use --yes to create ~/.agents.');
     return false;
   }
   const input = createInterface({input: stdin, output: stderr});
   try {
     stderr.write('Create ~/.agents to install the tasks skill? [y/N] ');
     const answer = await input[Symbol.asyncIterator]().next();
-    return !answer.done && /^(?:y|yes)$/iu.test(answer.value.trim());
+    if (!answer.done && /^(?:y|yes)$/iu.test(answer.value.trim())) {
+      return true;
+    }
+    skipped(stderr, 'Skipping shared skill because ~/.agents was not created.');
+    return false;
   } finally {
     input.close();
   }
 }
 
+async function installVSCode({stdout, stderr}: Streams): Promise<void> {
+  const run = promisify(execFile);
+  const args = ['--install-extension', 'cto-af.cto-af-tasks'];
+  const env = {...process.env};
+  if (process.platform === 'darwin') {
+    const bin = 'Applications/Visual Studio Code.app/Contents/Resources/app/bin';
+    env.PATH = [env.PATH, path.join(homedir(), bin), `/${bin}`].filter(Boolean).join(path.delimiter);
+  }
+  const windows = process.platform === 'win32';
+  try {
+    if (windows) {
+      const paths = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+      const launchers = await Promise.all(paths.map(dir => statIfPresent(path.join(dir, 'code.cmd'))));
+      if (!launchers.some(Boolean)) {
+        skipped(stdout, 'Skipping VS Code extension because code.cmd was not found.');
+        return;
+      }
+    }
+    // Look up code.cmd on PATH without searching the current directory.
+    const pending = windows ?
+      run('cmd.exe', [
+        '/d',
+        '/c',
+        'for %i in (code.cmd) do if not "%~$PATH:i"=="" "%~$PATH:i"',
+        ...args,
+      ], {windowsVerbatimArguments: true}) :
+      run('code', args, {env});
+    pending.child.once('spawn', () => {
+      stdout.write('Installing VS Code extension cto-af.cto-af-tasks…\n');
+    });
+    const result = await pending;
+    stdout.write(result.stdout || 'VS Code extension ready.\n');
+    stderr.write(result.stderr);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      skipped(stdout, 'Skipping VS Code extension because code was not found.');
+    } else {
+      stderr.write(`Could not install the VS Code extension: ${(error as Error).message}\n`);
+    }
+  }
+}
+
 /**
- * Set up the database, shell completions and agent skill for this user.
+ * Set up the database, shell completions, agent skill and VS Code extension.
  *
  * @param streams Command input and output.
- * @param yes Create the shared agent directory without prompting.
+ * @param options Installation preferences.
+ * @param options.yes Create the shared agent directory without prompting.
+ * @param options.vscode Install the extension if VS Code is available.
  */
-export async function install(streams: Streams, yes: boolean): Promise<void> {
+export async function install(
+  streams: Streams,
+  {yes, vscode}: {yes?: boolean; vscode: boolean}
+): Promise<void> {
   const {stdout} = streams;
   {
     using _tasks = await Tasks.open();
@@ -192,8 +251,14 @@ export async function install(streams: Streams, yes: boolean): Promise<void> {
     await installSkill(shared, ['SKILL.md', 'agents/openai.yaml'], streams);
   }
   const claude = path.join(home, '.claude');
-  if (!await statIfPresent(claude)) {
-    return;
+  if (await statIfPresent(claude)) {
+    await installSkill(path.join(claude, 'skills/tasks'), ['SKILL.md'], streams);
+  } else {
+    skipped(stdout, 'Skipping Claude skill because ~/.claude was not found.');
   }
-  await installSkill(path.join(claude, 'skills/tasks'), ['SKILL.md'], streams);
+  if (vscode) {
+    await installVSCode(streams);
+  } else {
+    skipped(stdout, 'Skipping VS Code extension (--no-vscode).');
+  }
 }
