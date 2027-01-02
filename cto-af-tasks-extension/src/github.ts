@@ -60,10 +60,11 @@ interface Issue {
 
 export function issueText(text: string, repo: Repository): Issue {
     const location = sourceLocation(text);
-    const message = (location?.message ?? text).trim();
-    const [first, ...rest] = message.split(/\r?\n/);
-    const title = Array.from(first).slice(0, 200).join('') || 'Review source';
-    let body = first.length > 200 ? message : rest.join('\n').trim();
+    const message = (location?.message ?? text).trimStart();
+    const [first, ...rest] = message.split(/\r\n?|\n/);
+    const title = first.trimEnd() || 'Review source';
+    // Drop blank separators without stripping Markdown indentation.
+    let body = rest.join('\n').replace(/^(?:[ \t]*\n)+/u, '');
     if (location) {
         const path = (repo.prefix + location.file).split('/')
             .map(part => encodeURIComponent(part).replaceAll('(', '%28').replaceAll(')', '%29')).join('/');

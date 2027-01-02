@@ -3,7 +3,7 @@ import {mkdir} from 'node:fs/promises';
 import * as path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import * as vscode from 'vscode';
-import {createIssue, githubRemote, hasGh, IssueConverter, type IssueHost} from '../github';
+import {createIssue, githubRemote, hasGh, issueText, IssueConverter, type IssueHost} from '../github';
 import {findTask} from '../find';
 import {openSource, sourceLocation} from '../source';
 import {Tasks} from '@cto.af/tasks';
@@ -340,6 +340,16 @@ suite('Project Tasks', () => {
         assert.equal(setting.scope, 'resource');
         assert.equal(setting.default, '');
         assert.equal(githubRemote('origin ssh://git@github.com/org/project.git (fetch)'), 'org/project');
+    });
+
+    test('issue title uses the whole first line and the body keeps Markdown indentation', () => {
+        const repo = {slug: 'example/project', prefix: ''};
+        const title = 'Long title '.repeat(20) + 'end';
+        const body = '    sample code\n\nMore details';
+        assert.deepEqual(issueText(title + '\r\n' + body, repo), {title, body});
+        assert.deepEqual(issueText('Title\nDetails\nNext line', repo),
+            {title: 'Title', body: 'Details\nNext line'});
+        assert.deepEqual(issueText('Title', repo), {title: 'Title', body: ''});
     });
 
     test('convert only a confirmed and unchanged GitHub task using a mock issue host', async () => {
