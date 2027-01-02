@@ -225,6 +225,33 @@ suite('Project Tasks', () => {
     }
   });
 
+  test('save a draft after changing language mode and release it on close', async () => {
+    const list = await owner.directory(root.uri.fsPath);
+    await execute('add');
+    const editor = vscode.window.activeTextEditor!;
+    await editor.edit(edit => edit.insert(new vscode.Position(0, 0), 'Keep this draft'));
+    const doc = await vscode.languages.setTextDocumentLanguage(editor.document, 'plaintext');
+    assert.equal(doc.getText(), 'Keep this draft');
+    assert.equal((await vscode.workspace.fs.stat(doc.uri)).type, vscode.FileType.File);
+    assert.ok(await doc.save());
+    await waitFor(() => !hasTab(doc));
+    await assert.rejects(async () => vscode.workspace.fs.stat(doc.uri), {code: 'FileNotFound'});
+    assert.equal(list.get('0').description, 'Keep this draft');
+    await execute('done', rows()[0]);
+  });
+
+  test('keep a task draft until the last split tab closes', async () => {
+    await execute('add');
+    const doc = vscode.window.activeTextEditor!.document;
+    await vscode.window.showTextDocument(doc, {viewColumn: vscode.ViewColumn.Beside, preview: false});
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    assert.ok(hasTab(doc));
+    assert.equal((await vscode.workspace.fs.stat(doc.uri)).type, vscode.FileType.File);
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    await waitFor(() => !hasTab(doc));
+    await assert.rejects(async () => vscode.workspace.fs.stat(doc.uri), {code: 'FileNotFound'});
+  });
+
   test('save a multiline task, edit it, and complete it', async () => {
     await execute('add');
     const editor = vscode.window.activeTextEditor!;
