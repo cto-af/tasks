@@ -114,7 +114,7 @@ export class Sidebar implements vscode.WebviewViewProvider {
         const location = sourceLocation(task.description);
         return {
           uuid: task.uuid, version: task.version, id: task.id,
-          text: location?.message ?? task.description,
+          text: location ? (location.message.trim() ? location.message : 'Review source') : task.description,
           github: Boolean(project.github),
           source: Boolean(location),
           fresh: this.unread.isNew(task),

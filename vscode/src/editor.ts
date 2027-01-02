@@ -3,6 +3,7 @@ import {sep} from 'node:path';
 import * as vscode from 'vscode';
 import {TaskNotFoundError, VersionConflictError, type Task} from '@cto.af/tasks';
 import type {Project, Projects} from './projects';
+import {sourceLocation} from './source';
 
 interface Draft {
   project: Project;
@@ -154,6 +155,10 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
     const project = this.projects.resolve(draft.project);
     const before = draft.task;
     const text = Buffer.from(bytes).toString('utf8');
+    const location = sourceLocation(text);
+    if (location && !location.message.trim()) {
+      throw vscode.FileSystemError.Unavailable('Enter a task description above the source link.');
+    }
     try {
       draft.task = draft.task ? project.list.edit(draft.task, text) : project.list.add(text);
     } catch (error) {

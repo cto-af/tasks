@@ -382,12 +382,35 @@ suite('Project Tasks', () => {
     assert.ok(draft.selection.isEmpty && draft.selection.active.isEqual(new vscode.Position(0, 0)));
     const list = await owner.directory(root.uri.fsPath);
     assert.equal(list.count(), 0);
-    await draft.edit(edit => edit.insert(draft.selection.active, 'Review'));
+    await draft.edit(edit => edit.insert(draft.selection.active, ' '));
+    assert.equal(await draft.document.save(), false);
+    assert.equal(list.count(), 0);
+    assert.ok(hasTab(draft.document) && draft.document.isDirty);
+    assert.equal(draft.document.getText(), ' ' + link);
+    await draft.edit(edit => edit.replace(draft.document.lineAt(0).range, 'Review'));
     assert.ok(await draft.document.save());
     assert.equal(list.get('0').description, 'Review' + link);
     await waitFor(() => !hasTab(draft.document));
     list.remove('0');
     await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  });
+
+  test('show a fallback for existing tasks with only a source link', async () => {
+    const list = await owner.directory(root.uri.fsPath);
+    const link = '[Source](src/example.ts#L2-L3)';
+    const added = list.addMany([link, '  \n\n' + link]);
+    try {
+      await execute('refresh');
+      assert.equal(tasks().length, 2);
+      for (const task of tasks()) {
+        assert.equal(task.text, 'Review source');
+        assert.ok(task.source);
+        assert.ok(task.tooltip.endsWith(link));
+      }
+    } finally {
+      list.removeMany(added);
+      await execute('refresh');
+    }
   });
 
   test('gh availability controls enablement independently of GitHub menu visibility', async () => {
