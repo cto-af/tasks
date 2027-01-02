@@ -2,7 +2,7 @@
   "name": "tasks",
   "displayName": "t: Tasks by @cto.af",
   "description": "Manage project tasks in a live sidebar, link them to source code, and share them with the t CLI from @cto.af/tasks.",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "icon": "media/icon.png",
   "repository": {
     "type": "git",
