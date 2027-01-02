@@ -1,0 +1,295 @@
+{
+  "name": "tasks",
+  "displayName": "t: Tasks by @cto.af",
+  "description": "See tasks from @cto.af/tasks in a sidebar",
+  "version": "0.0.2",
+  "engines": {
+    "vscode": "^1.151.1"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "Project Tasks",
+      "properties": {
+        "ctoAfTasks.issueRemote": {
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "description": "Git remote for issue conversion in this folder. Leave empty to prefer upstream, then origin, then the first other GitHub remote. An explicit name disables fallback."
+        },
+        "ctoAfTasks.ghPath": {
+          "type": "string",
+          "scope": "machine",
+          "default": "gh",
+          "description": "Path to the GitHub CLI executable. The default looks for gh on PATH."
+        },
+        "ctoAfTasks.closeOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Close new and existing task editors after a successful manual save. Auto Save leaves them open."
+        },
+        "ctoAfTasks.highlightDuration": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 5000,
+          "description": "How long to show the new-task dot in milliseconds. Set to 0 to hide dots without affecting unread counts."
+        },
+        "ctoAfTasks.previewLines": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3,
+          "description": "Maximum number of lines per task in the sidebar."
+        },
+        "ctoAfTasks.assistant": {
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "enum": [
+            "",
+            "openai.chatgpt",
+            "anthropic.claude-code",
+            "github.copilot-chat"
+          ],
+          "enumItemLabels": [
+            "Choose on next send",
+            "Codex",
+            "Claude Code",
+            "GitHub Copilot"
+          ],
+          "description": "Remember the assistant selected for this folder. If it is inactive, ask again on the next send."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ctoAfTasks",
+          "title": "Tasks",
+          "icon": "media/tasks.svg"
+        }
+      ]
+    },
+    "views": {
+      "ctoAfTasks": [
+        {
+          "type": "webview",
+          "id": "ctoAfTasks.list",
+          "name": "Tasks",
+          "icon": "media/tasks.svg",
+          "contextualTitle": "Project Tasks"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "cto-af-tasks-extension.add",
+        "key": "shift+alt+t",
+        "mac": "ctrl+cmd+t"
+      },
+      {
+        "command": "workbench.action.closeActiveEditor",
+        "key": "escape",
+        "when": "editorTextFocus && resourceScheme == cto-af-task && !editorHasSelection && !editorHasMultipleSelections && !suggestWidgetVisible && !inlineSuggestionVisible && !findWidgetVisible && !inSnippetMode && !renameInputVisible && !parameterHintsVisible && !editorHoverVisible"
+      }
+    ],
+    "commands": [
+      {
+        "command": "cto-af-tasks-extension.issue",
+        "title": "Convert to GitHub Issue",
+        "enablement": "ctoAfTasks.hasGh",
+        "category": "t"
+      },
+      {
+        "command": "cto-af-tasks-extension.undo",
+        "title": "Undo Last Task Change",
+        "category": "t",
+        "enablement": "ctoAfTasks.canUndo",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "cto-af-tasks-extension.redo",
+        "title": "Redo Last Task Change",
+        "category": "t",
+        "enablement": "ctoAfTasks.canRedo",
+        "icon": "$(redo)"
+      },
+      {
+        "command": "cto-af-tasks-extension.addHere",
+        "title": "Add Task Here",
+        "category": "t",
+        "enablement": "!editorHasSelection && resourceScheme == file"
+      },
+      {
+        "command": "cto-af-tasks-extension.fromSelection",
+        "title": "Create Task from Selection",
+        "category": "t",
+        "enablement": "editorHasSelection && resourceScheme == file"
+      },
+      {
+        "command": "cto-af-tasks-extension.add",
+        "title": "Add Task",
+        "category": "t",
+        "icon": "$(add)"
+      },
+      {
+        "command": "cto-af-tasks-extension.find",
+        "title": "Find Task",
+        "category": "t",
+        "icon": "$(search)"
+      },
+      {
+        "command": "cto-af-tasks-extension.refresh",
+        "title": "Refresh",
+        "category": "t",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "cto-af-tasks-extension.openSource",
+        "title": "Open Source Location",
+        "category": "t"
+      },
+      {
+        "command": "cto-af-tasks-extension.edit",
+        "title": "Edit Task",
+        "category": "t",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "cto-af-tasks-extension.done",
+        "title": "Mark Task as Done",
+        "category": "t",
+        "icon": "$(check)"
+      },
+      {
+        "command": "cto-af-tasks-extension.send",
+        "title": "Send Task to Assistant…",
+        "category": "t",
+        "icon": "$(send)"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "cto-af-tasks-extension.issue",
+          "when": "false"
+        },
+        {
+          "command": "cto-af-tasks-extension.openSource",
+          "when": "false"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "cto-af-tasks-extension.addHere",
+          "when": "!editorHasSelection && resourceScheme == file",
+          "group": "1_modification"
+        },
+        {
+          "command": "cto-af-tasks-extension.fromSelection",
+          "when": "editorHasSelection && resourceScheme == file",
+          "group": "1_modification"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "cto-af-tasks-extension.undo",
+          "when": "view == ctoAfTasks.list",
+          "group": "navigation@4"
+        },
+        {
+          "command": "cto-af-tasks-extension.redo",
+          "when": "view == ctoAfTasks.list",
+          "group": "navigation@5"
+        },
+        {
+          "command": "cto-af-tasks-extension.add",
+          "when": "view == ctoAfTasks.list",
+          "group": "navigation@1"
+        },
+        {
+          "command": "cto-af-tasks-extension.find",
+          "when": "view == ctoAfTasks.list",
+          "group": "navigation@2"
+        },
+        {
+          "command": "cto-af-tasks-extension.refresh",
+          "when": "view == ctoAfTasks.list",
+          "group": "navigation@3"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "cto-af-tasks-extension.issue",
+          "when": "webviewId == ctoAfTasks.list && webviewSection == task && taskGitHub",
+          "group": "actions@3"
+        },
+        {
+          "command": "cto-af-tasks-extension.openSource",
+          "when": "webviewId == ctoAfTasks.list && webviewSection == task && hasSource",
+          "group": "navigation"
+        },
+        {
+          "command": "cto-af-tasks-extension.edit",
+          "when": "webviewId == ctoAfTasks.list && webviewSection == task",
+          "group": "actions@0"
+        },
+        {
+          "command": "cto-af-tasks-extension.done",
+          "when": "webviewId == ctoAfTasks.list && webviewSection == task",
+          "group": "actions@1"
+        },
+        {
+          "command": "cto-af-tasks-extension.send",
+          "when": "webviewId == ctoAfTasks.list && webviewSection == task",
+          "group": "actions@2"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./ && npm run bundle",
+    "watch": "npm run bundle -- --watch",
+    "pretest": "tsc -p ./ --outDir dist && npm run lint",
+    "lint": "eslint src",
+    "test": "vscode-test --coverage",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --target=node24 --external:vscode --outfile=dist/extension.js --sourcemap",
+    "package": "vsce package --no-dependencies --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "24.x",
+    "@types/vscode": "^1.150.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.5.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.61.1"
+  },
+  "overrides": {
+    "diff": "^8.0.4",
+    "serialize-javascript": "^7.0.6"
+  },
+  "dependencies": {
+    "@cto.af/tasks": "workspace:*"
+  },
+  "publisher": "cto-af",
+  "license": "MIT",
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  }
+}

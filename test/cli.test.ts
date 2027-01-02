@@ -1,6 +1,6 @@
 import {PassThrough, Readable, Writable} from 'node:stream';
 import {insert, openTaskDatabase, write} from '#storage';
-import {readFile, readdir, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, readdir, writeFile} from 'node:fs/promises';
 import {Tasks} from '@cto.af/tasks';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -94,6 +94,16 @@ test('rm deletes multiple tasks atomically in the selected list', async t => {
   await run(['rm', '-g', '0', '1']);
   assert.equal(await run(['ls', '-g']), '');
   assert.equal(await run([]), ' 0  local');
+});
+
+test('add strips a final newline from single-line arguments and stdin', async t => {
+  await fixture(t);
+  await run(['add', 'argument\n']);
+  await run(['add'], 'stdin\r\n');
+  const [first, second] = JSON.parse(await run(['ls', '-j']));
+  assert.equal(first.description, 'argument');
+  assert.equal(second.description, 'stdin');
+  assert.equal(await run(['ls']), ' 0  argument\n 1  stdin');
 });
 
 test('stdin, local timestamps, editing and moving', async t => {
@@ -612,6 +622,47 @@ test('multi-delete JSON returns snapshots in argument order after commit', async
   assert.equal(b.author, 'bob');
   await assert.rejects(run(['del', '-gj', '1', '9']), /No task 9/u);
   assert.deepEqual(JSON.parse(await run(['rm', '-gj', '1', '0'])), [b, a]);
+});
+
+test('add finds the closest Git root unless scope is explicit', async t => {
+  const {dir} = await fixture(t);
+  const previous = process.cwd();
+  t.after(() => process.chdir(previous));
+  process.chdir(dir);
+  const root = process.cwd();
+  assert.equal(JSON.parse(await run(['add', '-j', 'outside'])).cwd, root);
+  await mkdir('.git');
+  await mkdir('nested/src', {recursive: true});
+  process.chdir('nested/src');
+  const cwd = process.cwd();
+  const nested = path.dirname(cwd);
+  const task = JSON.parse(await run(['a', '-j', '-f', 'file.ts'], 'check'));
+  assert.equal(task.cwd, root);
+  assert.equal(task.description, 'check\n\n[Source](nested/src/file.ts#L1)');
+  assert.equal(await run(['ls']), '');
+  await writeFile('../.git', 'gitdir: ../.git/worktrees/nested');
+  const batch = JSON.parse(await run(['add', '--batch', '-j', '["item"]']));
+  assert.equal(batch[0].cwd, nested);
+  await run(['add', '--no-git-root', 'local']);
+  assert.equal(await run(['ls']), ' 0  local');
+  assert.equal(JSON.parse(await run(['add', '-C', '.', '-j', 'here'])).cwd, cwd);
+  assert.equal(JSON.parse(await run(['add', '-gj', 'global'])).cwd, null);
+});
+
+test('add appends project-relative source links', async t => {
+  const {dir} = await fixture(t);
+  const file = path.join(dir, 'src', 'example (#1).ts');
+  const args = ['a', '-C', dir, '-f', file, '--line', '12', '-j'];
+  const task = JSON.parse(await run(args, 'Review\nthis\r\n'));
+  assert.equal(task.description, 'Review\nthis\n\n[Source](src/example%20%28%231%29.ts#L12)');
+  const batch = JSON.parse(await run(['add', '--file', 'a.ts', '--batch', '-j'], '["a","b"]'));
+  assert.deepEqual(batch.map((item: {description: string}) => item.description), ['a\n\n[Source](a.ts#L1)', 'b\n\n[Source](a.ts#L1)']);
+  await assert.rejects(run(args, ' '), /Empty task/u);
+  await assert.rejects(run(['add', '--line', '2']), /requires --file/u);
+  await assert.rejects(run(['add', '-f', '../outside']), /inside the project/u);
+  for (const line of ['0', '-1', '1.2', '9007199254740992']) {
+    await assert.rejects(run(['add', '-f', 'a.ts', '--line', line]), /positive integer/u);
+  }
 });
 
 test('batch creation returns committed tasks in input order and reuses gaps', async t => {

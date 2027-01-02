@@ -14,8 +14,15 @@
     "lib/*",
     "completions/*"
   ],
+  "bin": {
+    "t": "lib/cli.js"
+  },
   "type": "module",
-  "keywords": [],
+  "keywords": [
+    "tasks",
+    "cli",
+    "vscode"
+  ],
   "author": "Joe Hildebrand <joe-github@cursive.net>",
   "license": "MIT",
   "repository": {
@@ -36,8 +43,15 @@
     "ts": "tsc -b",
     "build": "typedoc && npm test && npm run lint && npm pack --dry-run",
     "postts": "node -r fs -e \"fs.chmodSync('lib/cli.js', 0o755)\"",
+    "version": "npm --prefix vscode pkg set version=$npm_new_version && if [ \"${npm_config_git_tag_version-true}\" = true ]; then git add vscode/package.json; fi",
     "prebenchmark": "npm run ts",
     "benchmark": "node --experimental-bench --bench --bench-reporter=@cto.af/bench/reporter --bench-warmup=4 --bench-samples=10 benchmarks/*.bench.ts"
+  },
+  "dependencies": {
+    "@cto.af/linewrap": "^5.0.2",
+    "@cto.af/string-width": "^6.0.2",
+    "commander": "^15.1.0",
+    "env-paths": "^4.0.0"
   },
   "devDependencies": {
     "@cto.af/bench": "^0.0.0",
@@ -57,14 +71,5 @@
   "packageManager": "pnpm@12.31.0",
   "engines": {
     "node": ">=26.1.0"
-  },
-  "dependencies": {
-    "@cto.af/linewrap": "^5.0.2",
-    "@cto.af/string-width": "^6.0.2",
-    "commander": "^15.1.0",
-    "env-paths": "^4.0.0"
-  },
-  "bin": {
-    "t": "lib/cli.js"
   }
 }

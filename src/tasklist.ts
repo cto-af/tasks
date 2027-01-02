@@ -126,6 +126,44 @@ export class TaskList extends Query<string | null> {
   }
 
   /**
+   * Restore a removed task from its latest retained change, with a fresh
+   * version. Keep the original ID if free, otherwise allocate the lowest
+   * available ID. The original author and creation time are preserved.
+   *
+   * @param ref Snapshot returned by remove or removeMany.
+   * @returns The restored task.
+   * @throws If the removal was pruned or superseded, or the list differs.
+   */
+  public restore(ref: Exclude<TaskRef, string>): Task {
+    checkOptions({}, [], arguments.length > 1);
+    const {db} = connectionFor(this);
+    const {cwd} = this;
+    if (ref.cwd !== cwd) {
+      throw new TaskScopeError('Task belongs to a different list');
+    }
+    const original = parseId(ref.id);
+    return write(db, () => {
+      const existing = this.#lookup(original, {});
+      const id = existing ? nextId(db, cwd) : original;
+      const result = db.prepare(`INSERT INTO tasks
+          (id, cwd, created, description, uuid, author)
+        SELECT ?, cwd, created, description, uuid, author
+        FROM task_changes
+        WHERE revision = (
+          SELECT revision FROM task_changes WHERE uuid = ?
+          ORDER BY revision DESC LIMIT 1
+        ) AND action = 'rm' AND cwd IS ? AND id = ? AND version = ?`)
+        .run(id, ref.uuid, cwd, original, ref.version);
+      if (!result.changes) {
+        throw new VersionConflictError(ref, existing?.version ?? null, {
+          message: 'Task removal was superseded or pruned',
+        });
+      }
+      return this.#getByNumber(id);
+    });
+  }
+
+  /**
    * Delete tasks atomically.
    *
    * @param refs Task IDs or reviewed snapshots.

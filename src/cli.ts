@@ -4,6 +4,7 @@ import {ExpiredRevisionError, type Task, type TaskChange, Tasks, databasePath} f
 import {
   type Output,
   type ScopeOptions,
+  gitRoot,
   hasColors,
   label,
   listWrapper,
@@ -15,9 +16,11 @@ import {
   parseRevision,
   queryScope,
   scope,
+  sourceLink,
 } from './utils.js';
 import {completionShell, install} from './install.js';
 import type {Readable} from 'node:stream';
+import {clean} from './storage.js';
 import {once} from 'node:events';
 import {openEditor} from './editor.js';
 import {readFile} from 'node:fs/promises';
@@ -106,6 +109,9 @@ export function createProgram(options: ProgramOptions = {}): Command {
     ifVersion?: string;
     author?: string;
     batch?: boolean;
+    gitRoot?: boolean;
+    file?: string;
+    line?: string;
   }
 
   function openWriter({author}: View): Promise<Tasks> {
@@ -372,26 +378,43 @@ export function createProgram(options: ProgramOptions = {}): Command {
     }
   }
 
-  async function createTasks(opts: View, text: string): Promise<void> {
+  async function createTasks(
+    opts: View,
+    text: string,
+    link?: string
+  ): Promise<void> {
+    const describe = (value: string): string => (link ? `${clean(value)}\n\n${link}` : value);
     const descriptions = opts.batch ? parseBatch(text) : undefined;
     using tasks = await openWriter(opts);
     const view = await scope(tasks, opts);
     const created = descriptions ?
-      view.addMany(descriptions) :
-      [view.add(text)];
+      view.addMany(descriptions.map(describe)) :
+      [view.add(describe(text))];
     confirm(opts, created, true);
   }
 
   taskCommand('add [description]')
     .alias('a')
     .description('Add a task from an argument or stdin')
+    .option('--no-git-root', 'use this directory instead of the Git root')
+    .option('-f, --file <filename>', 'append a Markdown source link')
+    .option('--line <number>', 'source line for --file (default: 1)')
     .option('--batch', 'add a JSON array of tasks atomically')
     .addOption(authorOption)
     .addOption(quietOption)
     .addOption(jsonOption)
     .addOption(markdownOption)
     .action(async (text: string | undefined, opts: View) => {
-      await createTasks(opts, text ?? await readText(stdin));
+      const target = opts.gitRoot && !opts.global && !opts.directory ?
+        {...opts, directory: await gitRoot()} :
+        opts;
+      const link = sourceLink(
+        opts.file,
+        opts.line,
+        target.directory,
+        opts.directory ?? process.cwd()
+      );
+      await createTasks(target, text ?? await readText(stdin), link);
     });
 
   taskCommand('del <ids...>')

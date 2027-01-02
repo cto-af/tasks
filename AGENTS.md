@@ -13,6 +13,7 @@ Keep connections private to `Tasks`. The installed `t` runs generated `lib/cli.j
 
 ## Development
 
+- Run `gh actions-lock` after every change to a GitHub Actions workflow or action.
 - `pnpm ts` compiles and sets the executable bit via `postts`.
 - `pnpm test` runs compiled `node:test` tests with c8. `pnpm build` also
   runs TypeDoc, ESLint and `npm pack --dry-run`.
@@ -28,7 +29,9 @@ Keep connections private to `Tasks`. The installed `t` runs generated `lib/cli.j
 - Register options on the commands that use them. `taskCommand()` adds
   scope flags. Keep clustered flags like `ls -lg`, `ls -gl` and `watch -j0`
   on the same Commander command. Put flags after explicit command names.
-- `t` defaults to `list` (`ls`). Scope is the exact working directory.
+- `t` defaults to `list` (`ls`). Scope is the exact working directory
+  except that `add` and `a` default to the nearest Git root unless
+  `--no-git-root`, `-C` or `-g` is given.
   `-C` selects another directory, `-g` the user's global list, and `-a`
   all lists including global. These options are mutually exclusive.
 - `add` (alias `a`) without an argument reads stdin to EOF. Preserve embedded newlines,

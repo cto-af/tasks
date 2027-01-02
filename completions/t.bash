@@ -6,7 +6,7 @@ _tasks_complete() {
     case "$arg" in
       -g|--global) scope+=(-g) ;;
       -C|--directory) scope+=(-C "${COMP_WORDS[++i]}") ;;
-      --author|--if-version) ((i++)) ;;
+      --author|--if-version|-f|--file|--line) ((i++)) ;;
       -*) ;;
       *) command=${command:-$arg} ;;
     esac
@@ -14,6 +14,9 @@ _tasks_complete() {
   local choices
   case "$command" in
     '') choices='add a ls list show find count edit del done rm d mv changes watch prune revision which completions install' ;;
+    add|a)
+      [[ $current == -* ]] || return
+      choices='-f --file --line --batch --no-git-root' ;;
     show|edit|del|done|rm|d|mv) choices=$(t ls --ids "${scope[@]}") ;;
     *) return ;;
   esac

@@ -10,3 +10,25 @@ jobs:
     with:
       versions: "[26]"
     secrets: inherit
+
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          cache: true
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Compile the tasks package
+        run: pnpm ts
+      - name: Run VS Code extension tests
+        working-directory: vscode
+        run: xvfb-run -a npm test

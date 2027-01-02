@@ -740,3 +740,25 @@ test('snapshots use list order and the database-wide cursor in every scope', asy
   assert.deepEqual(other.snapshot(), {tasks: [moved], revision: head});
   assert.deepEqual(tasks.current.snapshot(), {tasks: [], revision: head});
 });
+
+test('restore uses retained history and never overwrites a reused ID', async () => {
+  using tasks = await Tasks.open({file: ':memory:', author: 'tester'});
+  const list = tasks.current;
+  const original = list.remove(list.add('original'));
+  assert.throws(() => tasks.global.restore(original), TaskScopeError);
+  const restored = list.restore(original);
+  assert.deepEqual({...restored}, {...original, version: restored.version});
+  assert.notEqual(restored.version, original.version);
+  assert.throws(() => list.restore(original), VersionConflictError);
+  list.remove(restored);
+  assert.throws(() => list.restore(original), VersionConflictError);
+  const other = list.add('other');
+  const again = list.restore(restored);
+  assert.equal(again.id, '1');
+  assert.equal(again.uuid, original.uuid);
+  assert.deepEqual(list.get(original.id), other);
+  assert.deepEqual(list.find('original'), [again]);
+  const removed = tasks.global.remove(tasks.global.add('pruned'));
+  tasks.prune({days: 0});
+  assert.throws(() => tasks.global.restore(removed), VersionConflictError);
+});

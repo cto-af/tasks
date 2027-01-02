@@ -26,7 +26,10 @@ it reuses matching tasks, adds missing ones in dependency order and shows
 the IDs alongside its suggestions. Ask for advice only to skip task creation.
 
 The skill uses the project's top-level directory (the Git root when available).
-The CLI defaults to the current directory, even inside a repository.
+Inside a Git repository, `t add` and `t a` use the nearest Git root. Use
+`--no-git-root` to add to the current directory. Explicit `-C` and `-g`
+still select the requested list. Other commands, including `t ls`, default
+to the current directory.
 
 ## Commands
 
@@ -59,6 +62,11 @@ Commands that accept `-j` (`--json`) also accept `-m` (`--markdown`).
 The editor defaults to `$EDITOR`, then `$VISUAL`, then `vi`.
 
 ## Scripting
+
+Use `t add -f src/parser.ts --line 12 "Review parser"` to append a Markdown
+source link for the VS Code sidebar. Relative filenames start in the current
+directory (or the directory selected with `-C`). Links are stored relative
+to the task list’s directory. The line defaults to 1. With `--batch`, each task gets the link.
 
 Use `--batch` to add a JSON array of descriptions in one transaction.
 Batch additions and multi-task deletions either succeed together or leave
