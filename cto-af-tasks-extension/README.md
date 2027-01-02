@@ -1,4 +1,4 @@
-# Tasks Sidebar
+# t: Tasks by @cto.af
 
 Open the checklist in the Activity Bar to see the same tasks as
 [`t`](https://www.npmjs.com/package/@cto.af/tasks) in your workspace folder.

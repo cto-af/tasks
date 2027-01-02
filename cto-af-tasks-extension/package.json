@@ -1,6 +1,6 @@
 {
-  "name": "cto-af-tasks-extension",
-  "displayName": "Tasks Sidebar",
+  "name": "tasks",
+  "displayName": "t: Tasks by @cto.af",
   "description": "See tasks from @cto.af/tasks in a sidebar",
   "version": "0.0.1",
   "engines": {
@@ -93,73 +93,73 @@
         "command": "cto-af-tasks-extension.issue",
         "title": "Convert to GitHub Issue",
         "enablement": "ctoAfTasks.hasGh",
-        "category": "Project Tasks"
+        "category": "t"
       },
       {
         "command": "cto-af-tasks-extension.undo",
         "title": "Undo Last Task Change",
-        "category": "Project Tasks",
+        "category": "t",
         "enablement": "ctoAfTasks.canUndo",
         "icon": "$(discard)"
       },
       {
         "command": "cto-af-tasks-extension.redo",
         "title": "Redo Last Task Change",
-        "category": "Project Tasks",
+        "category": "t",
         "enablement": "ctoAfTasks.canRedo",
         "icon": "$(redo)"
       },
       {
         "command": "cto-af-tasks-extension.addHere",
         "title": "Add Task Here",
-        "category": "Project Tasks",
+        "category": "t",
         "enablement": "!editorHasSelection && resourceScheme == file"
       },
       {
         "command": "cto-af-tasks-extension.fromSelection",
         "title": "Create Task from Selection",
-        "category": "Project Tasks",
+        "category": "t",
         "enablement": "editorHasSelection && resourceScheme == file"
       },
       {
         "command": "cto-af-tasks-extension.add",
         "title": "Add Task",
-        "category": "Project Tasks",
+        "category": "t",
         "icon": "$(add)"
       },
       {
         "command": "cto-af-tasks-extension.find",
         "title": "Find Task",
-        "category": "Project Tasks",
+        "category": "t",
         "icon": "$(search)"
       },
       {
         "command": "cto-af-tasks-extension.refresh",
         "title": "Refresh",
-        "category": "Project Tasks",
+        "category": "t",
         "icon": "$(refresh)"
       },
       {
         "command": "cto-af-tasks-extension.openSource",
         "title": "Open Source Location",
-        "category": "Project Tasks"
+        "category": "t"
       },
       {
         "command": "cto-af-tasks-extension.edit",
         "title": "Edit Task",
-        "category": "Project Tasks",
+        "category": "t",
         "icon": "$(edit)"
       },
       {
         "command": "cto-af-tasks-extension.done",
         "title": "Mark Task as Done",
-        "category": "Project Tasks",
+        "category": "t",
         "icon": "$(check)"
       },
       {
         "command": "cto-af-tasks-extension.send",
         "title": "Send Task to Assistant\u2026",
-        "category": "Project Tasks",
+        "category": "t",
         "icon": "$(send)"
       }
     ],

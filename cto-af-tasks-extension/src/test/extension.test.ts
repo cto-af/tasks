@@ -45,7 +45,7 @@ suite('Project Tasks', () => {
             projects: Projects;
             view: Sidebar;
             setFocus: typeof setFocus;
-        }>('cto-af.cto-af-tasks-extension');
+        }>('cto-af.tasks');
         assert.ok(extension);
         ({projects, view, setFocus} = await extension.activate());
         await vscode.commands.executeCommand('ctoAfTasks.list.focus');
@@ -54,7 +54,7 @@ suite('Project Tasks', () => {
     suiteTeardown(() => owner?.close());
 
     test('the sidebar + button and global shortcut share the Add Task command', async () => {
-        const extension = vscode.extensions.getExtension('cto-af.cto-af-tasks-extension')!;
+        const extension = vscode.extensions.getExtension('cto-af.tasks')!;
         const {commands, menus, keybindings} = extension.packageJSON.contributes;
         const add = commands.find((item: {icon: string}) => item.icon === '$(add)');
         assert.equal(add.command, 'cto-af-tasks-extension.add');
@@ -71,7 +71,7 @@ suite('Project Tasks', () => {
     });
 
     test('Escape uses the normal close command only in focused task editors', async () => {
-        const extension = vscode.extensions.getExtension('cto-af.cto-af-tasks-extension')!;
+        const extension = vscode.extensions.getExtension('cto-af.tasks')!;
         const binding = extension.packageJSON.contributes.keybindings.find(
             (item: {key: string}) => item.key === 'escape');
         assert.equal(binding.command, 'workbench.action.closeActiveEditor');
@@ -326,7 +326,7 @@ suite('Project Tasks', () => {
             return 'gh version 2.108.0';
         }), true);
         assert.equal(await hasGh(async () => { throw new Error('missing'); }), false);
-        const extension = vscode.extensions.getExtension('cto-af.cto-af-tasks-extension')!;
+        const extension = vscode.extensions.getExtension('cto-af.tasks')!;
         const {commands, menus, configuration} = extension.packageJSON.contributes;
         const ghPath = configuration.properties['ctoAfTasks.ghPath'];
         assert.equal(ghPath.default, 'gh');
@@ -369,7 +369,7 @@ suite('Project Tasks', () => {
         assert.equal(githubRemote(remotes, 'missing'), undefined);
         assert.equal(githubRemote(remotes + '\nlocal /tmp/repo (fetch)', 'local'), undefined);
         assert.equal(githubRemote(remotes + '\nbackup https://github.com/a/b (push)', 'backup'), undefined);
-        const extension = vscode.extensions.getExtension('cto-af.cto-af-tasks-extension')!;
+        const extension = vscode.extensions.getExtension('cto-af.tasks')!;
         const setting = extension.packageJSON.contributes.configuration.properties['ctoAfTasks.issueRemote'];
         assert.equal(setting.scope, 'resource');
         assert.equal(setting.default, '');
