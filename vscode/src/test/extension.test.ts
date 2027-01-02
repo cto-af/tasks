@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import {mkdir} from 'node:fs/promises';
+import {mkdir, realpath, stat} from 'node:fs/promises';
 import * as path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import * as vscode from 'vscode';
@@ -48,6 +48,15 @@ suite('Project Tasks', () => {
       setFocus: typeof setFocus;
     }>('cto-af.tasks');
     assert.ok(extension);
+    if (process.env.TASKS_VSIX_ROOT) {
+      const dir = await realpath(process.env.TASKS_VSIX_ROOT);
+      assert.equal(await realpath(extension.extensionPath), dir);
+      for (const file of [extension.packageJSON.main, extension.packageJSON.icon,
+        'media/tasks.svg', 'media/sidebar.js', 'media/sidebar.css']) {
+        const asset = await stat(path.join(dir, file));
+        assert.ok(asset.isFile() && asset.size > 0, `Missing VSIX asset: ${file}`);
+      }
+    }
     ({projects, view, setFocus} = await extension.activate());
     await vscode.commands.executeCommand('ctoAfTasks.list.focus');
   });
@@ -225,6 +234,33 @@ suite('Project Tasks', () => {
     }
   });
 
+  test('save a draft after changing language mode and release it on close', async () => {
+    const list = await owner.directory(root.uri.fsPath);
+    await execute('add');
+    const editor = vscode.window.activeTextEditor!;
+    await editor.edit(edit => edit.insert(new vscode.Position(0, 0), 'Keep this draft'));
+    const doc = await vscode.languages.setTextDocumentLanguage(editor.document, 'plaintext');
+    assert.equal(doc.getText(), 'Keep this draft');
+    assert.equal((await vscode.workspace.fs.stat(doc.uri)).type, vscode.FileType.File);
+    assert.ok(await doc.save());
+    await waitFor(() => !hasTab(doc));
+    await assert.rejects(async () => vscode.workspace.fs.stat(doc.uri), {code: 'FileNotFound'});
+    assert.equal(list.get('0').description, 'Keep this draft');
+    await execute('done', rows()[0]);
+  });
+
+  test('keep a task draft until the last split tab closes', async () => {
+    await execute('add');
+    const doc = vscode.window.activeTextEditor!.document;
+    await vscode.window.showTextDocument(doc, {viewColumn: vscode.ViewColumn.Beside, preview: false});
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    assert.ok(hasTab(doc));
+    assert.equal((await vscode.workspace.fs.stat(doc.uri)).type, vscode.FileType.File);
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    await waitFor(() => !hasTab(doc));
+    await assert.rejects(async () => vscode.workspace.fs.stat(doc.uri), {code: 'FileNotFound'});
+  });
+
   test('save a multiline task, edit it, and complete it', async () => {
     await execute('add');
     const editor = vscode.window.activeTextEditor!;
@@ -355,12 +391,35 @@ suite('Project Tasks', () => {
     assert.ok(draft.selection.isEmpty && draft.selection.active.isEqual(new vscode.Position(0, 0)));
     const list = await owner.directory(root.uri.fsPath);
     assert.equal(list.count(), 0);
-    await draft.edit(edit => edit.insert(draft.selection.active, 'Review'));
+    await draft.edit(edit => edit.insert(draft.selection.active, ' '));
+    assert.equal(await draft.document.save(), false);
+    assert.equal(list.count(), 0);
+    assert.ok(hasTab(draft.document) && draft.document.isDirty);
+    assert.equal(draft.document.getText(), ' ' + link);
+    await draft.edit(edit => edit.replace(draft.document.lineAt(0).range, 'Review'));
     assert.ok(await draft.document.save());
     assert.equal(list.get('0').description, 'Review' + link);
     await waitFor(() => !hasTab(draft.document));
     list.remove('0');
     await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  });
+
+  test('show a fallback for existing tasks with only a source link', async () => {
+    const list = await owner.directory(root.uri.fsPath);
+    const link = '[Source](src/example.ts#L2-L3)';
+    const added = list.addMany([link, '  \n\n' + link]);
+    try {
+      await execute('refresh');
+      assert.equal(tasks().length, 2);
+      for (const task of tasks()) {
+        assert.equal(task.text, 'Review source');
+        assert.ok(task.source);
+        assert.ok(task.tooltip.endsWith(link));
+      }
+    } finally {
+      list.removeMany(added);
+      await execute('refresh');
+    }
   });
 
   test('gh availability controls enablement independently of GitHub menu visibility', async () => {
@@ -752,7 +811,7 @@ suite('Project Tasks', () => {
     await execute('refresh');
     const row = rows()[0];
     const prompt = currentPrompt(projects, row);
-    assert.equal(prompt, `implement task ${task.id}`);
+    assert.equal(prompt, `implement task ${task.id} (version ${task.version})`);
     const [codex, claude, copilot] = activeAgents(() => true);
     assert.deepEqual(destination(codex, prompt), {codexDraft: prompt});
     const {uri} = destination(claude, prompt);
@@ -886,7 +945,7 @@ suite('Project Tasks', () => {
     await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
     assert.equal(await pending, undefined);
     const prompt = currentPrompt(projects, roots[1].items[0]);
-    assert.equal(prompt, `implement task 0 in ${JSON.stringify(other.cwd)}`);
+    assert.equal(prompt, `implement task 0 (version ${roots[1].items[0].task.version}) in ${JSON.stringify(other.cwd)}`);
     for (const agent of activeAgents(() => true)) {
       const {uri} = destination(agent, prompt);
       if (uri) {

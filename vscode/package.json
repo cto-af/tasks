@@ -1,8 +1,26 @@
 {
   "name": "tasks",
   "displayName": "t: Tasks by @cto.af",
-  "description": "See tasks from @cto.af/tasks in a sidebar",
+  "description": "Manage project tasks in a live sidebar, link them to source code, and share them with the t CLI from @cto.af/tasks.",
   "version": "0.0.2",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cto-af/tasks.git",
+    "directory": "vscode"
+  },
+  "homepage": "https://github.com/cto-af/tasks/tree/main/vscode#readme",
+  "bugs": {
+    "url": "https://github.com/cto-af/tasks/issues"
+  },
+  "keywords": [
+    "tasks",
+    "todo",
+    "checklist",
+    "sidebar",
+    "cli",
+    "github issues"
+  ],
   "engines": {
     "vscode": "^1.151.1"
   },
@@ -260,8 +278,9 @@
     "pretest": "tsc -p ./ --outDir dist && npm run lint",
     "lint": "eslint src",
     "test": "vscode-test --coverage",
+    "test:vsix": "vscode-test --config .vscode-test-vsix.mjs --fail-zero",
     "bundle": "esbuild src/extension.ts --bundle --platform=node --target=node24 --external:vscode --outfile=dist/extension.js --sourcemap",
-    "package": "vsce package --no-dependencies --allow-missing-repository"
+    "package": "vsce package --no-dependencies --baseImagesUrl https://raw.githubusercontent.com/cto-af/tasks/main/vscode/"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",

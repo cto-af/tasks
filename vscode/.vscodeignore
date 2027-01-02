@@ -1,6 +1,7 @@
 **
 !dist/extension.js
 !media/tasks.svg
+!media/icon.png
 !LICENSE.md
 !package.json
 !README.md

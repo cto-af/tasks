@@ -3,6 +3,7 @@ import {sep} from 'node:path';
 import * as vscode from 'vscode';
 import {TaskNotFoundError, VersionConflictError, type Task} from '@cto.af/tasks';
 import type {Project, Projects} from './projects';
+import {sourceLocation} from './source';
 
 interface Draft {
   project: Project;
@@ -24,9 +25,24 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
   private readonly drafts = new Map<string, Draft>();
   private readonly events = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
   readonly onDidChangeFile = this.events.event;
-  private readonly close = vscode.workspace.onDidCloseTextDocument(document => {
-    this.drafts.delete(document.uri.toString());
+  // Changing language mode closes and reopens the document in the same tab.
+  private readonly close = vscode.window.tabGroups.onDidChangeTabs(({closed}) => {
+    for (const {input} of closed) {
+      if (input instanceof vscode.TabInputText) {
+        const key = input.uri.toString();
+        if (this.drafts.has(key) && !this.findTab(key)) {
+          this.drafts.delete(key);
+        }
+      }
+    }
   });
+
+  private findTab(key: string): vscode.Tab | undefined {
+    const groups = vscode.window.tabGroups;
+    return [groups.activeTabGroup, ...groups.all]
+      .flatMap(group => group.tabs)
+      .find(tab => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === key);
+  }
 
   // Capture the tab at save time in case focus changes during the write.
   private readonly saving = vscode.workspace.onWillSaveTextDocument(({document, reason}) => {
@@ -37,11 +53,7 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
     draft.closeAfterSave = undefined;
     if (reason === vscode.TextDocumentSaveReason.Manual &&
       vscode.workspace.getConfiguration('ctoAfTasks').get('closeOnSave', true)) {
-      const groups = vscode.window.tabGroups;
-      draft.closeAfterSave = [groups.activeTabGroup, ...groups.all]
-        .flatMap(group => group.tabs)
-        .find(tab => tab.input instanceof vscode.TabInputText &&
-          tab.input.uri.toString() === document.uri.toString());
+      draft.closeAfterSave = this.findTab(document.uri.toString());
     }
   });
   private readonly saved = vscode.workspace.onDidSaveTextDocument(document => {
@@ -143,6 +155,10 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
     const project = this.projects.resolve(draft.project);
     const before = draft.task;
     const text = Buffer.from(bytes).toString('utf8');
+    const location = sourceLocation(text);
+    if (location && !location.message.trim()) {
+      throw vscode.FileSystemError.Unavailable('Enter a task description above the source link.');
+    }
     try {
       draft.task = draft.task ? project.list.edit(draft.task, text) : project.list.add(text);
     } catch (error) {

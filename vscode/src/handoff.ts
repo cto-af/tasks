@@ -71,7 +71,7 @@ export async function pasteCodexDraft(prompt: string, host = {
 export function currentPrompt(projects: Projects, row: Row): string {
   const project = projects.resolve(row.project);
   const task = project.list.get(row.task.id, {ifVersion: row.task.version});
-  const prompt = `implement task ${task.id}`;
+  const prompt = `implement task ${task.id} (version ${task.version})`;
   return projects.folders.length > 1 ? `${prompt} in ${JSON.stringify(project.list.cwd)}` : prompt;
 }
 
