@@ -17,6 +17,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    env:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
@@ -32,3 +34,9 @@ jobs:
       - name: Run VS Code extension tests
         working-directory: vscode
         run: xvfb-run -a npm test
+      - name: Upload coverage reports to Codecov
+        if: env.CODECOV_TOKEN
+        uses: codecov/codecov-action@v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          working-directory: vscode
