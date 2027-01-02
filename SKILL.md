@@ -62,6 +62,13 @@ resolve the mismatch before acting.
 
 ## Before implementing a new task
 
+For a handoff like `implement task 5 (version <token>)`, **verify the
+version before acting**. Read `t show 5 -j` and compare its `version`
+exactly with the supplied token. If the prompt includes `in "<folder>"`,
+use that exact list with `t show 5 -j -C "$folder"`. If the task is missing,
+the lookup fails, or the version differs, stop and ask for a fresh handoff.
+Never substitute the current occupant of the ID or retry without the guard.
+
 In a Git repository, run `git status --porcelain --untracked-files=all`
 at the project root before starting each new task. Proceed only if the
 command succeeds with no output. If there are staged, unstaged, or

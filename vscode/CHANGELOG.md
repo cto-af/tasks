@@ -4,6 +4,7 @@
 
 ### Added
 
+- Include the task version in assistant drafts so the tasks skill can detect edits and reused IDs before starting work.
 - Show a live task list for each workspace folder and an unread count in the Activity Bar. Collapsed folders keep their unread counts ([`767d40f`](https://github.com/cto-af/tasks/commit/767d40f6e4554b9d58ae458546769b84c2b91b32), [`69a68cf`](https://github.com/cto-af/tasks/commit/69a68cf4a87a9db452050f2f35fe58a4aa09c12a))
 - Add, edit and complete multiline tasks from the sidebar. Use the global **Add Task** shortcut from anywhere in VS Code ([`767d40f`](https://github.com/cto-af/tasks/commit/767d40f6e4554b9d58ae458546769b84c2b91b32), [`a035655`](https://github.com/cto-af/tasks/commit/a03565586f74549ab58fa837f8116b3c63f51166))
 - Undo and redo additions, edits and completions from the sidebar toolbar. Undo history covers the last 100 changes in the window ([`b7a5568`](https://github.com/cto-af/tasks/commit/b7a5568583be1f3736afe5a07e05bc6d068b7f0b), [`4ce96d2`](https://github.com/cto-af/tasks/commit/4ce96d25cf1c35bcaf2abfd74487a753b281de66))

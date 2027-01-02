@@ -802,7 +802,7 @@ suite('Project Tasks', () => {
     await execute('refresh');
     const row = rows()[0];
     const prompt = currentPrompt(projects, row);
-    assert.equal(prompt, `implement task ${task.id}`);
+    assert.equal(prompt, `implement task ${task.id} (version ${task.version})`);
     const [codex, claude, copilot] = activeAgents(() => true);
     assert.deepEqual(destination(codex, prompt), {codexDraft: prompt});
     const {uri} = destination(claude, prompt);
@@ -936,7 +936,7 @@ suite('Project Tasks', () => {
     await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
     assert.equal(await pending, undefined);
     const prompt = currentPrompt(projects, roots[1].items[0]);
-    assert.equal(prompt, `implement task 0 in ${JSON.stringify(other.cwd)}`);
+    assert.equal(prompt, `implement task 0 (version ${roots[1].items[0].task.version}) in ${JSON.stringify(other.cwd)}`);
     for (const agent of activeAgents(() => true)) {
       const {uri} = destination(agent, prompt);
       if (uri) {

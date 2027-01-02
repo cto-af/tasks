@@ -167,7 +167,7 @@ suite('Project lifecycle and assistant handoff', () => {
     await mkdir(missing.uri.fsPath);
     await projects.reload([folder, missing]);
     assert.equal(projects.status, undefined);
-    assert.equal(currentPrompt(projects, row), 'implement task 0 in ' + JSON.stringify(row.project.list.cwd));
+    assert.equal(currentPrompt(projects, row), `implement task 0 (version ${row.task.version}) in ${JSON.stringify(row.project.list.cwd)}`);
   });
 
   test('only the most recent 100 additions can be undone', () => {
@@ -237,16 +237,16 @@ suite('Project lifecycle and assistant handoff', () => {
   test('route drafts to the active assistant without submitting them', async () => {
     const codex = assistant('openai.chatgpt');
     await sendTask(projects, row, codex.host);
-    assert.deepEqual(codex.calls, ['implement task 0']);
+    assert.deepEqual(codex.calls, [`implement task 0 (version ${row.task.version})`]);
     const copilot = assistant('github.copilot-chat');
     await sendTask(projects, row, copilot.host);
     assert.deepEqual(copilot.calls, [['workbench.action.chat.open', {
-      query: 'implement task 0', isPartialQuery: true,
+      query: `implement task 0 (version ${row.task.version})`, isPartialQuery: true,
     }]]);
     const claude = assistant('anthropic.claude-code');
     await sendTask(projects, row, claude.host);
     assert.deepEqual(claude.calls, ['anthropic.claude-code',
-      ["If Claude Code didn't fill in the prompt, you can copy it instead.", 'implement task 0']]);
+      ["If Claude Code didn't fill in the prompt, you can copy it instead.", `implement task 0 (version ${row.task.version})`]]);
   });
 
   test('offer a copy when no assistant is running, disconnects, or fails to open', async () => {
@@ -266,7 +266,24 @@ suite('Project lifecycle and assistant handoff', () => {
       'Codex is no longer running in this window.',
       'Could not open Claude Code.',
       'Could not open GitHub Copilot.',
-    ].map(message => [message, 'implement task 0']));
+    ].map(message => [message, `implement task 0 (version ${row.task.version})`]));
+  });
+
+  test('a delayed assistant draft identifies the original version even after ID reuse', async () => {
+    const {calls, host} = assistant('openai.chatgpt');
+    await sendTask(projects, row, host);
+    const match = /^implement task (\w+) \(version (\w+)\)$/.exec(String(calls[0]));
+    assert.ok(match);
+    const [, id, version] = match;
+    const {list} = row.project;
+    const read = () => list.get(id, {ifVersion: version});
+    assert.equal(read().uuid, row.task.uuid);
+    const edited = list.edit(row.task, 'updated after drafting');
+    assert.throws(read, {name: 'VersionConflictError'});
+    list.remove(edited);
+    const replacement = list.add(row.task.description);
+    assert.equal(replacement.id, id);
+    assert.throws(read, {name: 'VersionConflictError'});
   });
 
   test('cancel the picker and reject an ID reused before sending', async () => {

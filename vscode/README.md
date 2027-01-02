@@ -31,8 +31,9 @@ Try `map OR maps`, `trail*`, or an exact phrase like `"empty routes"`.
 
 ## Share a task
 
-- **Send Task to Assistant** prepares an `implement task X` prompt for Codex,
-  Claude Code, or GitHub Copilot. The assistant needs the tasks skill and
+- **Send Task to Assistant** prepares a prompt for Codex, Claude Code, or
+  GitHub Copilot. It includes the task ID and version so the tasks skill can
+  detect edits and reused IDs. The assistant needs the current skill and
   access to the same database. Check the destination before submitting.
 - **Convert to GitHub Issue** uses the first line as the title and the rest
   as the description. It requires a GitHub remote and an authenticated
