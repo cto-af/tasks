@@ -1,3 +1,4 @@
+import {repository, type Repository} from './github';
 import * as vscode from 'vscode';
 import {ExpiredRevisionError, Tasks, type Task, type TaskList} from '@cto.af/tasks';
 
@@ -5,6 +6,7 @@ export interface Project {
     folder: vscode.WorkspaceFolder;
     list: TaskList;
     items: Row[];
+    github?: Repository;
 }
 
 export interface Row {
@@ -59,6 +61,12 @@ export class Projects implements vscode.Disposable {
                     const snapshot = list.snapshot();
                     project.items = snapshot.tasks.map(task => ({project, task}));
                     this.roots.push(project);
+                    void repository(folder.uri.fsPath).then(repo => {
+                        if (repo && !signal.aborted) {
+                            project.github = repo;
+                            this.redraw();
+                        }
+                    });
                     void this.watch(project, snapshot.revision, signal);
                 } catch (error) {
                     if (!signal.aborted) {

@@ -97,7 +97,8 @@
         row.setAttribute('role', 'group');
         row.setAttribute('aria-label', (task.fresh ? 'New task ' : 'Task ') + task.id + ': ' + task.text);
         row.dataset.vscodeContext = JSON.stringify({
-            ...ref, webviewSection: 'task', hasSource: task.source, preventDefaultContextMenuItems: true,
+            ...ref, webviewSection: 'task', hasSource: task.source,
+            taskGitHub: task.github, preventDefaultContextMenuItems: true,
         });
         const check = element('input', 'done');
         check.type = 'checkbox';

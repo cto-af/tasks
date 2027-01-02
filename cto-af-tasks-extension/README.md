@@ -45,6 +45,17 @@ add in this sidebar start as read.
   `t` database. Review the draft before submitting.
   Sending leaves the task open. If a prompt link is unsupported, choose
   **Copy Prompt** and paste it into the chat.
+- Right-click a task and choose **Convert to GitHub Issue** to review the
+  destination and content before posting. The first line becomes the title.
+  The remaining text and any source link form the body. The folder must
+  have a github.com Git remote (`origin` preferred). Conversion uses GitHub
+  CLI and is disabled when VS Code cannot find `gh`. If needed, set
+  `ctoAfTasks.ghPath` in User Settings to the full executable path, such as
+  `/opt/homebrew/bin/gh`. The extension checks the new path immediately.
+  Sign in with
+  `gh auth login`. Use **Refresh** after installing `gh` or changing remotes.
+  Successful conversion removes the local task. Undo restores only the
+  local task and leaves the GitHub issue open.
 - **Complete** with the checkbox or **Mark Task as Done**. This removes the
   task immediately and frees its ID.
 - Click **Undo Last Task Change** in the toolbar to undo the most recent

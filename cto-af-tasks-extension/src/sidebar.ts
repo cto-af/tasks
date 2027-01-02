@@ -115,6 +115,7 @@ export class Sidebar implements vscode.WebviewViewProvider {
                 return {
                     uuid: task.uuid, version: task.version, id: task.id,
                     text: location?.message ?? task.description,
+                    github: Boolean(project.github),
                     source: Boolean(location),
                     fresh: this.unread.isNew(task),
                     tooltip: task.description,

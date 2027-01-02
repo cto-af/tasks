@@ -17,6 +17,12 @@
     "configuration": {
       "title": "Project Tasks",
       "properties": {
+        "ctoAfTasks.ghPath": {
+          "type": "string",
+          "scope": "machine",
+          "default": "gh",
+          "description": "Path to the GitHub CLI executable. The default looks for gh on PATH."
+        },
         "ctoAfTasks.previewLines": {
           "type": "integer",
           "minimum": 1,
@@ -65,6 +71,12 @@
       }
     ],
     "commands": [
+      {
+        "command": "cto-af-tasks-extension.issue",
+        "title": "Convert to GitHub Issue",
+        "enablement": "ctoAfTasks.hasGh",
+        "category": "Project Tasks"
+      },
       {
         "command": "cto-af-tasks-extension.undo",
         "title": "Undo Last Task Change",
@@ -136,6 +148,10 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "cto-af-tasks-extension.issue",
+          "when": "false"
+        },
+        {
           "command": "cto-af-tasks-extension.openSource",
           "when": "false"
         }
@@ -180,6 +196,11 @@
         }
       ],
       "webview/context": [
+        {
+          "command": "cto-af-tasks-extension.issue",
+          "when": "webviewId == ctoAfTasks.list && webviewSection == task && taskGitHub",
+          "group": "actions@3"
+        },
         {
           "command": "cto-af-tasks-extension.openSource",
           "when": "webviewId == ctoAfTasks.list && webviewSection == task && hasSource",

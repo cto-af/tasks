@@ -3,6 +3,7 @@ import {mkdir} from 'node:fs/promises';
 import * as path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import * as vscode from 'vscode';
+import {createIssue, githubRemote, hasGh, IssueConverter, type IssueHost} from '../github';
 import {findTask} from '../find';
 import {openSource, sourceLocation} from '../source';
 import {Tasks} from '@cto.af/tasks';
@@ -283,6 +284,117 @@ suite('Project Tasks', () => {
         await waitFor(() => !hasTab(draft.document));
         list.remove('0');
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    });
+
+    test('gh availability controls enablement independently of GitHub menu visibility', async () => {
+        assert.equal(await hasGh(async args => {
+            assert.deepEqual(args, ['--version']);
+            return 'gh version 2.108.0';
+        }), true);
+        assert.equal(await hasGh(async () => { throw new Error('missing'); }), false);
+        const extension = vscode.extensions.getExtension('cto-af.cto-af-tasks-extension')!;
+        const {commands, menus, configuration} = extension.packageJSON.contributes;
+        const ghPath = configuration.properties['ctoAfTasks.ghPath'];
+        assert.equal(ghPath.default, 'gh');
+        assert.equal(ghPath.scope, 'machine');
+        const issue = (item: {command: string}) => item.command === 'cto-af-tasks-extension.issue';
+        assert.equal(commands.find(issue).enablement, 'ctoAfTasks.hasGh');
+        const condition = menus['webview/context'].find(issue).when;
+        assert.match(condition, /taskGitHub/);
+        assert.doesNotMatch(condition, /hasGh/);
+    });
+
+    test('mock gh receives the issue as JSON on stdin and must confirm creation', async () => {
+        const issue = {title: '--title', body: 'line one\n$HOME'};
+        assert.equal(await createIssue('org/project', issue, async (args, input) => {
+            assert.deepEqual(args, ['api', '--hostname', 'github.com', '--method', 'POST',
+                'repos/org/project/issues', '--input', '-', '--jq', '.number']);
+            assert.deepEqual(JSON.parse(input!), issue);
+            return '42';
+        }), 42);
+        await assert.rejects(createIssue('org/project', issue, async () => 'null'), /issue number/);
+        await assert.rejects(createIssue('org/project', issue, async () => {
+            throw Object.assign(new Error('missing'), {code: 'ENOENT'});
+        }), /unavailable/);
+    });
+
+    test('detect GitHub fetch remotes and prefer origin', () => {
+        assert.equal(githubRemote('origin https://github.com.example/org/repo.git (fetch)'), undefined);
+        assert.equal(githubRemote('origin git@gitlab.com:org/repo.git (fetch)'), undefined);
+        const upstream = 'upstream https://github.com/org/repo.git (fetch)';
+        assert.equal(githubRemote(upstream), 'org/repo');
+        assert.equal(githubRemote(upstream + '\norigin\tgit@github.com:me/fork.git (fetch)'), 'me/fork');
+        assert.equal(githubRemote('origin ssh://git@github.com/org/project.git (fetch)'), 'org/project');
+    });
+
+    test('convert only a confirmed and unchanged GitHub task using a mock issue host', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        const task = list.add('Title\n\nDetails\n\n[Source](file%20name.ts#L2-L4)');
+        await execute('refresh');
+        const row = rows()[0];
+        const repo = {slug: 'example/project', prefix: 'packages/app/'};
+        const expected = {
+            title: 'Title',
+            body: 'Details\n\n[Source](https://github.com/example/project/blob/HEAD/packages/app/file%20name.ts#L2-L4)',
+        };
+        let posted = 0;
+        const mock: IssueHost = {
+            repository: async () => repo,
+            confirm: async (name, issue) => {
+                assert.equal(name, repo.slug);
+                assert.deepEqual(issue, expected);
+                return true;
+            },
+            create: async (name, issue) => {
+                assert.equal(name, repo.slug);
+                assert.deepEqual(issue, expected);
+                posted++;
+                return 42;
+            },
+        };
+        const convert = (override: Partial<IssueHost> = {}) => new IssueConverter({...mock, ...override})
+            .convert(row, () => view.row(task), item => list.remove(item.task));
+        assert.equal(tasks()[0].github, false);
+        assert.equal(await convert(), undefined);
+        row.project.github = repo;
+        assert.equal(tasks()[0].github, true);
+        assert.equal(await convert({confirm: async () => false}), undefined);
+        await assert.rejects(convert({repository: async () => undefined}), /remote changed/);
+        await assert.rejects(convert({create: async () => { throw new Error('offline'); }}), /offline/);
+        assert.equal(posted, 0);
+        assert.deepEqual(list.get(task.id), task);
+        assert.equal(await convert(), 'https://github.com/example/project/issues/42');
+        assert.equal(posted, 1);
+        assert.equal(list.count(), 0);
+        await execute('refresh');
+    });
+
+    test('mock issue conversion protects against concurrent edits and duplicate clicks', async () => {
+        const list = await owner.directory(root.uri.fsPath);
+        const task = list.add('Original');
+        await execute('refresh');
+        const row = rows()[0];
+        const repo = {slug: 'example/project', prefix: ''};
+        row.project.github = repo;
+        let posted = 0;
+        const converter = new IssueConverter({
+            repository: async () => repo,
+            confirm: async () => true,
+            create: async () => {
+                posted++;
+                list.edit(task, 'Edited while posting');
+                return 123;
+            },
+        });
+        const convert = () => converter.convert(row, () => view.row(task), item => list.remove(item.task));
+        const first = convert();
+        assert.equal(await convert(), undefined);
+        await assert.rejects(first, /issues\/123/);
+        assert.equal(list.get(task.id).description, 'Edited while posting');
+        await assert.rejects(convert());
+        assert.equal(posted, 1);
+        list.remove(task.id);
+        await execute('refresh');
     });
 
     test('source links reject unsafe paths and report missing files', async () => {

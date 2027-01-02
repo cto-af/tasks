@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import {IssueConverter, hasGh} from './github';
 import {openSource} from './source';
 import {findTask} from './find';
 import {sendTask} from './handoff';
@@ -12,11 +13,25 @@ export async function activate(context: vscode.ExtensionContext) {
     const unread = new Unread(context.workspaceState, () => projects.redraw());
     const projects = new Projects();
     const view = new Sidebar(context.extensionUri, projects, unread, report);
+    const issues = new IssueConverter();
     const history = new TaskHistory(projects, unread);
     const editors = new TaskEditors(projects, (after, before) => {
         unread.markSeen(after);
         history.record({before, after});
     });
+
+    let ghCheck = 0;
+    async function refreshGh(): Promise<void> {
+        const check = ++ghCheck;
+        const available = await hasGh();
+        if (check === ghCheck) {
+            await vscode.commands.executeCommand('setContext', 'ctoAfTasks.hasGh', available);
+        }
+    }
+
+    async function refresh(): Promise<void> {
+        await Promise.all([projects.reload(), refreshGh()]);
+    }
 
     let focused = vscode.window.state.focused;
     function setFocus(value: boolean): void {
@@ -54,6 +69,9 @@ export async function activate(context: vscode.ExtensionContext) {
         projects.onDidChange(() => view.update(focused)),
         vscode.window.onDidChangeWindowState(state => setFocus(state.focused)),
         vscode.workspace.onDidChangeConfiguration(event => {
+            if (event.affectsConfiguration('ctoAfTasks.ghPath')) {
+                void refreshGh();
+            }
             if (event.affectsConfiguration('ctoAfTasks.previewLines')) {
                 projects.redraw();
             }
@@ -70,11 +88,20 @@ export async function activate(context: vscode.ExtensionContext) {
         }),
         command('undo', async () => history.undo()),
         command('redo', async () => history.redo()),
-        command('refresh', () => projects.reload()),
+        command('refresh', refresh),
         command<Project>('add', async item => {
             const project = await projects.chooseProject(item);
             if (project) {
                 await editors.open(project);
+            }
+        }),
+        command<Reference>('issue', async ref => {
+            if (!ref) {
+                return;
+            }
+            const url = await issues.convert(view.row(ref), () => view.row(ref), done);
+            if (url && await vscode.window.showInformationMessage(`Created ${url}`, 'Open Issue')) {
+                await vscode.env.openExternal(vscode.Uri.parse(url));
             }
         }),
         command<Row | Reference>('openSource', async item => {
@@ -102,7 +129,7 @@ export async function activate(context: vscode.ExtensionContext) {
             }
         }),
     );
-    await projects.reload();
+    await refresh();
     if (context.extensionMode === vscode.ExtensionMode.Test) {
         return {projects, view, setFocus};
     }
