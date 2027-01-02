@@ -4,6 +4,7 @@ import {ExpiredRevisionError, type Task, type TaskChange, Tasks, databasePath} f
 import {
   type Output,
   type ScopeOptions,
+  gitRoot,
   hasColors,
   label,
   listWrapper,
@@ -108,6 +109,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
     ifVersion?: string;
     author?: string;
     batch?: boolean;
+    gitRoot?: boolean;
     file?: string;
     line?: string;
   }
@@ -394,6 +396,7 @@ export function createProgram(options: ProgramOptions = {}): Command {
   taskCommand('add [description]')
     .alias('a')
     .description('Add a task from an argument or stdin')
+    .option('--no-git-root', 'use this directory instead of the Git root')
     .option('-f, --file <filename>', 'append a Markdown source link')
     .option('--line <number>', 'source line for --file (default: 1)')
     .option('--batch', 'add a JSON array of tasks atomically')
@@ -402,8 +405,16 @@ export function createProgram(options: ProgramOptions = {}): Command {
     .addOption(jsonOption)
     .addOption(markdownOption)
     .action(async (text: string | undefined, opts: View) => {
-      const link = sourceLink(opts.file, opts.line, opts.directory);
-      await createTasks(opts, text ?? await readText(stdin), link);
+      const target = opts.gitRoot && !opts.global && !opts.directory ?
+        {...opts, directory: await gitRoot()} :
+        opts;
+      const link = sourceLink(
+        opts.file,
+        opts.line,
+        target.directory,
+        opts.directory ?? process.cwd()
+      );
+      await createTasks(target, text ?? await readText(stdin), link);
     });
 
   taskCommand('del <ids...>')

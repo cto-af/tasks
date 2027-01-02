@@ -16,7 +16,7 @@ _tasks_complete() {
     '') choices='add a ls list show find count edit del done rm d mv changes watch prune revision which completions install' ;;
     add|a)
       [[ $current == -* ]] || return
-      choices='-f --file --line --batch' ;;
+      choices='-f --file --line --batch --no-git-root' ;;
     show|edit|del|done|rm|d|mv) choices=$(t ls --ids "${scope[@]}") ;;
     *) return ;;
   esac

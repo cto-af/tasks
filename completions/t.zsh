@@ -15,7 +15,7 @@ _tasks_complete() {
     add|a)
       case "$words[CURRENT-1]" in
         -f|--file) _files ;;
-        *) compadd -- -f --file --line --batch ;;
+        *) compadd -- -f --file --line --batch --no-git-root ;;
       esac ;;
     show|edit|del|done|rm|d|mv)
       ids=("${(@f)$(t ls --ids "${scope[@]}")}")

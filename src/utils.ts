@@ -3,6 +3,7 @@ import {InvalidArgumentError} from 'commander';
 import type {Writable} from 'node:stream';
 import {homedir} from 'node:os';
 import path from 'node:path';
+import {stat} from 'node:fs/promises';
 import {styleText} from 'node:util';
 
 export type Output = Writable & {isTTY?: boolean; columns?: number};
@@ -222,18 +223,41 @@ export async function listWrapper(width: number): Promise<
 }
 
 /**
+ * Find the closest Git root, including worktrees with a .git file.
+ *
+ * @returns The root or the current directory outside Git.
+ */
+export async function gitRoot(): Promise<string> {
+  const cwd = process.cwd();
+  let dir = cwd;
+  for (;;) {
+    const marker = await stat(path.join(dir, '.git'), {throwIfNoEntry: false});
+    if (marker?.isDirectory() || marker?.isFile()) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      return cwd;
+    }
+    dir = parent;
+  }
+}
+
+/**
  * Format a project-relative source link for the Tasks Sidebar.
  *
  * @param file Source filename.
  * @param line One-based source line.
  * @param directory Selected project folder.
+ * @param base Directory for resolving relative filenames.
  * @returns A Markdown link when a file was specified.
  * @throws If the source options are invalid.
  */
 export function sourceLink(
   file?: string,
   line?: string,
-  directory = process.cwd()
+  directory = process.cwd(),
+  base = directory
 ): string | undefined {
   if (file === undefined) {
     if (line !== undefined) {
@@ -245,7 +269,7 @@ export function sourceLink(
   if (!/^[1-9]\d*$/u.test(number) || !Number.isSafeInteger(Number(number))) {
     throw new Error('--line must be a positive integer');
   }
-  const relative = path.relative(directory, path.resolve(directory, file));
+  const relative = path.relative(directory, path.resolve(base, file));
   if (!relative || path.isAbsolute(relative) || relative.split(path.sep).includes('..')) {
     throw new Error('--file must name a file inside the project');
   }
