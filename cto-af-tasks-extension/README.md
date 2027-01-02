@@ -76,7 +76,8 @@ add in this sidebar start as read.
   if a watch stops.
 
 Task editors open in Markdown mode and close after a successful manual
-save. Auto Save and failed saves leave the editor open. Press **Esc** to
+save by default. Set `ctoAfTasks.closeOnSave` to `false` to keep them open.
+Auto Save and failed saves always leave the editor open. Press **Esc** to
 close a task editor. VS Code prompts you if there are unsaved changes.
 If a task changes elsewhere while you edit, the save fails and your draft
 stays open. Copy your changes before reopening the task.

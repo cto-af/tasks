@@ -35,7 +35,8 @@ export class TaskEditors implements vscode.FileSystemProvider, vscode.Disposable
             return;
         }
         draft.closeAfterSave = undefined;
-        if (reason === vscode.TextDocumentSaveReason.Manual) {
+        if (reason === vscode.TextDocumentSaveReason.Manual &&
+            vscode.workspace.getConfiguration('ctoAfTasks').get('closeOnSave', true)) {
             const groups = vscode.window.tabGroups;
             draft.closeAfterSave = [groups.activeTabGroup, ...groups.all]
                 .flatMap(group => group.tabs)

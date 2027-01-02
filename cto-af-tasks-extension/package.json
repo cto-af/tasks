@@ -29,6 +29,11 @@
           "default": "gh",
           "description": "Path to the GitHub CLI executable. The default looks for gh on PATH."
         },
+        "ctoAfTasks.closeOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Close new and existing task editors after a successful manual save. Auto Save leaves them open."
+        },
         "ctoAfTasks.highlightDuration": {
           "type": "integer",
           "minimum": 0,

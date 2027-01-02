@@ -190,6 +190,40 @@ suite('Project Tasks', () => {
         await execute('refresh');
     });
 
+    test('closeOnSave applies to new and existing tasks at save time', async () => {
+        const config = vscode.workspace.getConfiguration('ctoAfTasks');
+        const target = vscode.ConfigurationTarget.Workspace;
+        const previous = config.inspect<boolean>('closeOnSave')?.workspaceValue;
+        const list = await owner.directory(root.uri.fsPath);
+        try {
+            await execute('add');
+            const draft = vscode.window.activeTextEditor!;
+            await config.update('closeOnSave', false, target);
+            await draft.edit(edit => edit.insert(new vscode.Position(0, 0), 'First'));
+            assert.ok(await draft.document.save());
+            assert.equal(list.get('0').description, 'First');
+            assert.ok(hasTab(draft.document));
+            await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+
+            await execute('edit', rows()[0]);
+            const editor = vscode.window.activeTextEditor!;
+            await editor.edit(edit => edit.insert(new vscode.Position(0, 5), '!'));
+            assert.ok(await editor.document.save());
+            assert.equal(list.get('0').description, 'First!');
+            assert.ok(hasTab(editor.document));
+
+            await config.update('closeOnSave', true, target);
+            await editor.edit(edit => edit.insert(new vscode.Position(0, 6), '!'));
+            assert.ok(await editor.document.save());
+            await waitFor(() => !hasTab(editor.document));
+            assert.equal(list.get('0').description, 'First!!');
+        } finally {
+            await config.update('closeOnSave', previous, target);
+            list.remove('0');
+            await execute('refresh');
+        }
+    });
+
     test('save a multiline task, edit it, and complete it', async () => {
         await execute('add');
         const editor = vscode.window.activeTextEditor!;
