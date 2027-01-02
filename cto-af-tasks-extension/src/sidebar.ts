@@ -126,6 +126,10 @@ export class Sidebar implements vscode.WebviewViewProvider {
         };
     }
 
+    get hoverDelay(): number {
+        return vscode.workspace.getConfiguration('workbench.hover').get('delay', 500);
+    }
+
     update(focused: boolean): void {
         const count = this.unread.update(this.projects.folders, this.visible && this.ready, focused);
         this.badge = count ? {value: count, tooltip: `${count} unread task${count === 1 ? '' : 's'}`} : undefined;
@@ -136,6 +140,7 @@ export class Sidebar implements vscode.WebviewViewProvider {
                     folders: this.projects.folders.map(project => this.folder(project)),
                     status: this.projects.status,
                     lines: vscode.workspace.getConfiguration('ctoAfTasks').get('previewLines', 3),
+                    hoverDelay: this.hoverDelay,
                     reveal: this.pending,
                 });
             }

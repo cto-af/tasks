@@ -33,6 +33,7 @@
         return node;
     }
 
+    let hoverDelay;
     let dismissHover;
     window.addEventListener('keydown', event => {
         if (event.key === 'Escape') {
@@ -83,7 +84,7 @@
             } else if (!panel) {
                 dismissHover?.();
                 dismissHover = hide;
-                timer = setTimeout(show, 400);
+                timer = setTimeout(show, hoverDelay);
             }
         });
     }
@@ -184,6 +185,7 @@
         const index = Array.from(main.querySelectorAll('.task')).indexOf(active.closest('.task'));
         const scroll = window.scrollY;
         const content = document.createDocumentFragment();
+        hoverDelay = data.hoverDelay;
         main.style.setProperty('--lines', Math.max(1, data.lines));
         if (data.status) {
             content.append(element('p', 'status', data.status));

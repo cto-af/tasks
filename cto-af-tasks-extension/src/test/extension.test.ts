@@ -450,6 +450,24 @@ suite('Project Tasks', () => {
         await waitFor(() => rows().length === 0);
     });
 
+    test('sidebar follows changes to the workbench hover delay without reloading', async () => {
+        const config = vscode.workspace.getConfiguration('workbench.hover');
+        const target = vscode.ConfigurationTarget.Workspace;
+        const previous = config.inspect<number>('delay')?.workspaceValue;
+        const delays: number[] = [];
+        const listener = projects.onDidChange(() => delays.push(view.hoverDelay));
+        try {
+            for (const ms of [725, 0]) {
+                await config.update('delay', ms, target);
+                await waitFor(() => delays.includes(ms));
+                assert.equal(view.hoverDelay, ms);
+            }
+        } finally {
+            listener.dispose();
+            await config.update('delay', previous, target);
+        }
+    });
+
     test('webview reveals literal task text and rejects stale actions after edits', async () => {
         const list = await owner.directory(root.uri.fsPath);
         const text = '<button>Example</button> ' + 'long word '.repeat(50) + '\nNext line';

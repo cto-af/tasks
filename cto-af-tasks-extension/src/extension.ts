@@ -75,7 +75,8 @@ export async function activate(context: vscode.ExtensionContext) {
             if (event.affectsConfiguration('ctoAfTasks.issueRemote')) {
                 void projects.reload();
             }
-            if (event.affectsConfiguration('ctoAfTasks.previewLines')) {
+            if (event.affectsConfiguration('ctoAfTasks.previewLines') ||
+                event.affectsConfiguration('workbench.hover.delay')) {
                 projects.redraw();
             }
         }),

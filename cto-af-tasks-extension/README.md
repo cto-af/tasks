@@ -69,8 +69,9 @@ add in this sidebar start as read.
   Restoring a completed task preserves its author and creation time. If its
   ID was reused, the task gets another ID. Undo and redo skip conflicting changes
   and cannot restore a removal after its history has been pruned.
-- Hover for the full description, creation time and author. Use **Refresh**
-  to reconnect if a watch stops.
+- Hover for the full description, creation time and author. The delay follows
+  VS Code’s `workbench.hover.delay` setting. Use **Refresh** to reconnect
+  if a watch stops.
 
 Task editors open in Markdown mode and close after a successful manual
 save. Auto Save and failed saves leave the editor open. Press **Esc** to
