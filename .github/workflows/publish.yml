@@ -2,9 +2,12 @@ name: Publish to npm and VS Code Marketplace
 on:
   release:
     types: [published]
+  # Manual runs publish only the extension, without staging npm again.
+  workflow_dispatch:
 
 jobs:
   publish:
+    if: github.event_name == 'release'
     uses: cto-af/workflows/.github/workflows/publish.yml@main
     permissions:
       contents: write
@@ -15,7 +18,11 @@ jobs:
   vscode:
     name: Publish VS Code extension
     needs: publish
-    if: ${{ !github.event.release.prerelease }}
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'release' && needs.publish.result == 'success' && !github.event.release.prerelease) ||
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      )
     runs-on: ubuntu-latest
     environment: publish
     timeout-minutes: 15
