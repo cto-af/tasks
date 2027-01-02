@@ -16,7 +16,8 @@ export function sourceLocation(text: string) {
         const file = decodeURIComponent(match[1]);
         if (!isAbsolute(file) && !file.includes('\\') && !file.includes(':') &&
             !file.includes('\0') && !file.split('/').includes('..')) {
-            return {file, first, last};
+            const message = text.slice(0, match.index).replace(/[\r\n]+$/u, '');
+            return {file, first, last, message};
         }
     } catch {
         // A manually edited link may have invalid percent escapes.

@@ -42,7 +42,7 @@
     window.addEventListener('scroll', () => dismissHover?.());
     window.addEventListener('resize', () => dismissHover?.());
 
-    function attachHover(row, text) {
+    function attachHover(row, task) {
         let timer;
         let panel;
         function hide() {
@@ -59,7 +59,13 @@
             }
             const {top, bottom} = row.getBoundingClientRect();
             const below = window.innerHeight - bottom;
-            panel = element('div', 'hover', text);
+            panel = element('div', 'hover', task.tooltip);
+            const metadata = element('div', 'metadata');
+            if (task.author) {
+                metadata.append(element('strong', 'author', task.author));
+            }
+            metadata.append(element('time', 'created', task.created));
+            panel.append(metadata);
             panel.setAttribute('role', 'tooltip');
             if (below >= top) {
                 panel.style.top = bottom + 'px';
@@ -87,7 +93,7 @@
         const row = element('div', 'task');
         row.id = task.uuid;
         row.tabIndex = 0;
-        attachHover(row, task.tooltip);
+        attachHover(row, task);
         row.setAttribute('role', 'group');
         row.setAttribute('aria-label', (task.fresh ? 'New task ' : 'Task ') + task.id + ': ' + task.text);
         row.dataset.vscodeContext = JSON.stringify({

@@ -110,12 +110,18 @@ export class Sidebar implements vscode.WebviewViewProvider {
             cwd: project.list.cwd,
             collapsed: this.projects.folders.length > 1 && this.unread.isCollapsed(project),
             unread: this.unread.unreadIn(project),
-            tasks: project.items.map(({task}) => ({
-                uuid: task.uuid, version: task.version, id: task.id, text: task.description,
-                source: Boolean(sourceLocation(task.description)),
-                fresh: this.unread.isNew(task),
-                tooltip: [task.description, '', task.author, task.created].filter(value => value !== null).join('\n'),
-            })),
+            tasks: project.items.map(({task}) => {
+                const location = sourceLocation(task.description);
+                return {
+                    uuid: task.uuid, version: task.version, id: task.id,
+                    text: location?.message ?? task.description,
+                    source: Boolean(location),
+                    fresh: this.unread.isNew(task),
+                    tooltip: task.description,
+                    author: task.author,
+                    created: task.created,
+                };
+            }),
         };
     }
 

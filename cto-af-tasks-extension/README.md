@@ -30,7 +30,8 @@ add in this sidebar start as read.
   The draft ends with a Markdown link labeled **Source** pointing to a
   location like `src/parser.ts#L12-L18`. Paths are relative to the workspace
   folder containing the file, which also owns the task.
-- Right-click a task with a **Source** link and choose **Open Source Location**
+- Hover over a task to see its **Source** link, which is hidden in the preview.
+  Right-click the task and choose **Open Source Location**
   to select the recorded lines in the original file.
 - **Edit** with the pencil beside a task. Save to apply changes.
 - **Send Task to Assistant…** with the paper airplane beside a task.

@@ -241,6 +241,8 @@ suite('Project Tasks', () => {
         await waitFor(() => !hasTab(draft.document) && vscode.window.activeTextEditor?.document === source.document);
 
         assert.equal(tasks()[0].source, true);
+        assert.equal(tasks()[0].text, 'Review constants\n  const a = 1;\n  const b = 2;');
+        assert.ok(tasks()[0].tooltip.includes(expected));
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
         await execute('openSource', rows()[0]);
         const opened = vscode.window.activeTextEditor!;
@@ -254,7 +256,8 @@ suite('Project Tasks', () => {
         const single = vscode.window.activeTextEditor!.document;
         assert.ok(await single.save());
         assert.equal(list.get('0').description, `const\n\n[Source](${link}#L2)`);
-        assert.equal(tasks()[0].text, single.getText());
+        assert.equal(tasks()[0].text, 'const');
+        assert.ok(tasks()[0].tooltip.includes(single.getText()));
         list.remove('0');
         await waitFor(() => !hasTab(single) && vscode.window.activeTextEditor?.document === source.document);
         await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
@@ -283,7 +286,7 @@ suite('Project Tasks', () => {
     });
 
     test('source links reject unsafe paths and report missing files', async () => {
-        assert.deepEqual(sourceLocation('[Source](a.ts#L2)'), {file: 'a.ts', first: 2, last: 2});
+        assert.deepEqual(sourceLocation('[Source](a.ts#L2)'), {file: 'a.ts', first: 2, last: 2, message: ''});
         for (const file of ['%2e%2e/file', '/absolute', 'C:%5Cfile', '%zz']) {
             assert.equal(sourceLocation(`[Source](${file}#L1)`), undefined);
         }
@@ -317,8 +320,9 @@ suite('Project Tasks', () => {
         await execute('refresh');
         const ref = tasks()[0];
         assert.equal(ref.text, text);
-        assert.ok(ref.tooltip.startsWith(text + '\n\n'));
-        assert.ok(ref.tooltip.endsWith(task.created));
+        assert.equal(ref.tooltip, text);
+        assert.equal(ref.author, task.author);
+        assert.equal(ref.created, task.created);
         await view.reveal(rows()[0]);
         await waitFor(() => view.selected === task.uuid);
         const edited = list.edit(task, 'Updated');
