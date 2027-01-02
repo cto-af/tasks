@@ -250,7 +250,7 @@ importers:
   vscode:
     dependencies:
       '@cto.af/tasks':
-        specifier: ^0.0.2
+        specifier: workspace:*
         version: link:..
     devDependencies:
       '@types/mocha':

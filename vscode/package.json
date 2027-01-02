@@ -2,7 +2,7 @@
   "name": "tasks",
   "displayName": "t: Tasks by @cto.af",
   "description": "See tasks from @cto.af/tasks in a sidebar",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "engines": {
     "vscode": "^1.151.1"
   },
@@ -51,8 +51,18 @@
           "type": "string",
           "scope": "resource",
           "default": "",
-          "enum": ["", "openai.chatgpt", "anthropic.claude-code", "github.copilot-chat"],
-          "enumItemLabels": ["Choose on next send", "Codex", "Claude Code", "GitHub Copilot"],
+          "enum": [
+            "",
+            "openai.chatgpt",
+            "anthropic.claude-code",
+            "github.copilot-chat"
+          ],
+          "enumItemLabels": [
+            "Choose on next send",
+            "Codex",
+            "Claude Code",
+            "GitHub Copilot"
+          ],
           "description": "Remember the assistant selected for this folder. If it is inactive, ask again on the next send."
         }
       }
@@ -72,6 +82,7 @@
           "type": "webview",
           "id": "ctoAfTasks.list",
           "name": "Tasks",
+          "icon": "media/tasks.svg",
           "contextualTitle": "Project Tasks"
         }
       ]
@@ -158,7 +169,7 @@
       },
       {
         "command": "cto-af-tasks-extension.send",
-        "title": "Send Task to Assistant\u2026",
+        "title": "Send Task to Assistant…",
         "category": "t",
         "icon": "$(send)"
       }
@@ -268,7 +279,7 @@
     "serialize-javascript": "^7.0.6"
   },
   "dependencies": {
-    "@cto.af/tasks": "^0.0.2"
+    "@cto.af/tasks": "workspace:*"
   },
   "publisher": "cto-af",
   "license": "MIT",

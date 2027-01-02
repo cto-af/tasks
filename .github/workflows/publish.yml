@@ -1,4 +1,4 @@
-name: Publish Package to npmjs
+name: Publish to npm and VS Code Marketplace
 on:
   release:
     types: [published]
@@ -11,3 +11,33 @@ jobs:
       id-token: write
     with:
       docs: true
+
+  vscode:
+    name: Publish VS Code extension
+    needs: publish
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    environment: publish
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm ts
+      - run: npm install --global @vscode/vsce@4.1.1
+      - name: Package VS Code extension
+        working-directory: vscode
+        run: npm run package -- --out "$RUNNER_TEMP/tasks.vsix"
+      - name: Publish to VS Code Marketplace
+        working-directory: vscode
+        run: vsce publish --oidc --packagePath "$RUNNER_TEMP/tasks.vsix"

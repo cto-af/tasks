@@ -13,6 +13,7 @@ Keep connections private to `Tasks`. The installed `t` runs generated `lib/cli.j
 
 ## Development
 
+- Run `gh actions-lock` after every change to a GitHub Actions workflow or action.
 - `pnpm ts` compiles and sets the executable bit via `postts`.
 - `pnpm test` runs compiled `node:test` tests with c8. `pnpm build` also
   runs TypeDoc, ESLint and `npm pack --dry-run`.

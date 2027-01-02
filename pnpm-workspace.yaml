@@ -1,6 +1,5 @@
 packages:
   - vscode/
-linkWorkspacePackages: true
 minimumReleaseAgeExclude:
   - eslint-plugin-jsdoc@65.10.4
   - minimatch@11.0.28
