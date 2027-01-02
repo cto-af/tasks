@@ -1,5 +1,5 @@
-<!DOCTYPE html><html class="default" lang="en" data-base="./"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>@cto.af/tasks - v0.0.2</title><meta name="description" content="Documentation for @cto.af/tasks"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="assets/style.css"/><link rel="stylesheet" href="assets/highlight.css"/><script defer src="assets/main.js"></script><script async src="assets/icons.js" id="tsd-icons-script"></script><script async src="assets/search.js" id="tsd-search-script"></script><script async src="assets/navigation.js" id="tsd-nav-script"></script><script async src="assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
-<div class="tsd-toolbar-contents container"><a href="index.html" class="title">@cto.af/tasks - v0.0.2</a>
+<!DOCTYPE html><html class="default" lang="en" data-base="./"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>@cto.af/tasks - v0.0.3</title><meta name="description" content="Documentation for @cto.af/tasks"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="assets/style.css"/><link rel="stylesheet" href="assets/highlight.css"/><script defer src="assets/main.js"></script><script async src="assets/icons.js" id="tsd-icons-script"></script><script async src="assets/search.js" id="tsd-search-script"></script><script async src="assets/navigation.js" id="tsd-nav-script"></script><script async src="assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
+<div class="tsd-toolbar-contents container"><a href="index.html" class="title">@cto.af/tasks - v0.0.3</a>
 <div id="tsd-toolbar-links"></div><button id="tsd-search-trigger" class="tsd-widget" aria-label="Search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="assets/icons.svg#icon-search"></use></svg></button><dialog id="tsd-search" aria-label="Search"><input role="combobox" id="tsd-search-input" aria-controls="tsd-search-results" aria-autocomplete="list" aria-expanded="true" autocapitalize="off" autocomplete="off" placeholder="Search the docs" maxLength="100"/>
 <ul role="listbox" id="tsd-search-results"></ul>
 <div id="tsd-search-status" aria-live="polite" aria-atomic="true">
@@ -7,7 +7,7 @@
 <div class="container container-main">
 <div class="col-content">
 <div class="tsd-page-title">
-<h1>@cto.af/tasks - v0.0.2</h1></div>
+<h1>@cto.af/tasks - v0.0.3</h1></div>
 <div class="tsd-panel tsd-typography"><h1 id="ctoaftasks" class="tsd-anchor-link">@cto.af/tasks<a href="#ctoaftasks" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h1>
 <p><code>t</code> keeps a task list for each directory and a global list for the current
 user. It requires Node.js 26.1.0 or newer.</p>
@@ -23,7 +23,10 @@ as project tasks</strong>. When an agent suggests two or more actions for you,
 it reuses matching tasks, adds missing ones in dependency order and shows
 the IDs alongside its suggestions. Ask for advice only to skip task creation.</p>
 <p>The skill uses the project's top-level directory (the Git root when available).
-The CLI defaults to the current directory, even inside a repository.</p>
+Inside a Git repository, <code>t add</code> and <code>t a</code> use the nearest Git root. Use
+<code>--no-git-root</code> to add to the current directory. Explicit <code>-C</code> and <code>-g</code>
+still select the requested list. Other commands, including <code>t ls</code>, default
+to the current directory.</p>
 <h2 id="commands" class="tsd-anchor-link">Commands<a href="#commands" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
 <table>
 <thead>
@@ -79,6 +82,10 @@ The CLI defaults to the current directory, even inside a repository.</p>
 Commands that accept <code>-j</code> (<code>--json</code>) also accept <code>-m</code> (<code>--markdown</code>).
 The editor defaults to <code>$EDITOR</code>, then <code>$VISUAL</code>, then <code>vi</code>.</p>
 <h2 id="scripting" class="tsd-anchor-link">Scripting<a href="#scripting" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
+<p>Use <code>t add -f src/parser.ts --line 12 &quot;Review parser&quot;</code> to append a Markdown
+source link for the VS Code sidebar. Relative filenames start in the current
+directory (or the directory selected with <code>-C</code>). Links are stored relative
+to the task list’s directory. The line defaults to 1. With <code>--batch</code>, each task gets the link.</p>
 <p>Use <code>--batch</code> to add a JSON array of descriptions in one transaction.
 Batch additions and multi-task deletions either succeed together or leave
 the list unchanged.</p>
@@ -155,7 +162,7 @@ to guard against intervening changes or ID reuse.</p>
 <li><a href="#typescript-api"><span>Type<wbr/>Script <wbr/>API</span></a></li></ul></div></details></div>
 <div class="site-menu">
 <nav id="tsd-sidebar-links" class="tsd-navigation"><a href="https://github.com/cto-af/tasks/">GitHub</a><a href="http://cto-af.github.io/tasks/">Documentation</a></nav>
-<nav class="tsd-navigation"><a href="modules.html">@cto.af/tasks - v0.0.2</a>
+<nav class="tsd-navigation"><a href="modules.html">@cto.af/tasks - v0.0.3</a>
 <ul class="tsd-small-nested-navigation" id="tsd-nav-container">
 <li>Loading...</li></ul></nav></div></div></div><footer>
 <p class="tsd-generator">Generated using <a href="https://typedoc.org/" target="_blank">TypeDoc</a></p></footer>
