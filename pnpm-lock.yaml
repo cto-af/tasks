@@ -247,7 +247,7 @@ importers:
         specifier: ^8.77.0
         version: 8.79.0(@typescript/typescript6@6.0.2)(eslint@10.17.0(supports-color@7.2.0))(supports-color@7.2.0)(typescript@7.1.2)
 
-  cto-af-tasks-extension:
+  vscode:
     dependencies:
       '@cto.af/tasks':
         specifier: ^0.0.2

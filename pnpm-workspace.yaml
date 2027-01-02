@@ -1,5 +1,5 @@
 packages:
-  - cto-af-tasks-extension/
+  - vscode/
 linkWorkspacePackages: true
 minimumReleaseAgeExclude:
   - eslint-plugin-jsdoc@65.10.4
